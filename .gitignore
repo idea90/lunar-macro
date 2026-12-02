@@ -1,0 +1,29 @@
+# Android build output and machine-specific files
+android/.gradle/
+android/build/
+android/app/build/
+android/.kotlin/
+android/local.properties
+android/.idea/
+*.iml
+__pycache__/
+*.pyc
+
+# Screenshots, screen recordings and other large captures (1.9 GB+); kept locally only
+calib/
+
+# Analysis data in tune/: videos, frame dumps, logs, intermediate tables, Python venv
+tune/.venv/
+tune/**/*.mp4
+tune/**/*.bin
+tune/**/*.rgb
+tune/**/*.png
+tune/**/*.pkl
+tune/**/*.log
+tune/**/*.tsv
+tune/**/touches*.txt
+tune/shake_sim/debug.txt
+tune/shake_sim/report.txt
+
+# Reference project with its own license (see README credits); not part of this repo
+third_party/

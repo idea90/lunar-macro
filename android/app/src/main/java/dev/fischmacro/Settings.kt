@@ -1,0 +1,489 @@
+package dev.fischmacro
+
+import android.content.Context
+import android.util.Log
+import java.io.File
+import java.util.Properties
+import java.util.concurrent.ConcurrentHashMap
+
+/**
+ * All user-adjustable settings. Edited in the app (Settings screen) and stored in
+ *   /sdcard/Android/data/dev.fischmacro/files/profiles/<config>.properties (the ACTIVE config)
+ * which can also be pushed over adb. Re-read before every cast and every reel,
+ * so changes apply without restarting the macro.
+ *
+ * Positions are fractions of the landscape screen: 0 = left/top, 1 = right/bottom.
+ */
+object Settings {
+    enum class Kind { DECIMAL, NUMBER, TEXT, CHOICE }
+
+    class Field(val key: String, val section: String, val label: String, val help: String,
+                val default: String, val kind: Kind,
+                /** CHOICE only: stored value to button label. */
+                val options: List<Pair<String, String>> = emptyList(),
+                /** Shown on the simple "Basics" tab; everything else is under Advanced. */
+                val basic: Boolean = false)
+
+    val fields = listOf(
+        // ---- Casting
+        Field("minigame", "Cast", "Minigame", "What happens after a bite with this rod.",
+            "reel", Kind.CHOICE, listOf("reel" to "Reel bar", "rhythm" to "Rhythm", "zodiac" to "Stellarwave", "clock" to "Lullaby clock"), basic = true),
+        Field("rodNames", "Cast", "Rod name in game", "With auto-pick on, this config is used when the rod in your hand has this name (comma separate several). Empty = never picked automatically.",
+            "", Kind.TEXT, basic = true),
+        Field("rodSlot", "Cast", "Rod's hotbar slot", "The macro picks this slot before casting if the rod isn't in your hand.",
+            "1", Kind.CHOICE, listOf("0" to "Off") + (1..9).map { "$it" to "$it" }, basic = true),
+        Field("pauseMode", "Cast", "When paused", "Pause capture: stops reading the screen, resumes instantly. Stop recording: ends screen recording (saves the most battery), but ▶ asks for screen-share permission again.",
+            "capture", Kind.CHOICE, listOf("capture" to "Pause capture", "stop" to "Stop recording"), basic = true),
+        Field("castX", "Cast", "Rod button X", "Where to hold to cast (0 = left, 1 = right).", "0.809", Kind.DECIMAL),
+        Field("castY", "Cast", "Rod button Y", "0 = top, 1 = bottom.", "0.699", Kind.DECIMAL),
+        Field("castHoldMs", "Cast", "Cast power", "How long to hold the cast, in milliseconds. Longer = further.", "900", Kind.NUMBER, basic = true),
+        Field("startDelayMs", "Cast", "Start delay (ms)", "Wait after pressing Start before the first cast.", "1500", Kind.NUMBER),
+
+        // ---- Shake
+        Field("biteTimeoutS", "Shake", "Recast after (seconds)", "If nothing bites for this long, reel in and cast again.", "30", Kind.NUMBER, basic = true),
+        Field("shakeTapPauseMs", "Shake", "Pause after SHAKE tap (ms)", "Lower = faster shaking.", "50", Kind.NUMBER),
+        Field("shakeRingBrightness", "Shake", "SHAKE ring brightness", "Ring must be at least this bright (0-255). Lower if SHAKE is missed.", "120", Kind.NUMBER),
+        Field("shakeInsideMax", "Shake", "SHAKE inside darkness", "Inside of the button must be at most this bright (0-255).", "95", Kind.NUMBER),
+        Field("shakeRingHits", "Shake", "SHAKE ring points needed", "Of 16 points on the ring. Lower = finds half-hidden buttons, but more false taps.", "12", Kind.NUMBER),
+
+        // ---- Reel: detection
+        Field("reelY", "Reel bar", "Bar row Y", "A line through the reel bar.", "0.819", Kind.DECIMAL),
+        Field("reelXStart", "Reel bar", "Bar left edge X", "Just inside the left end of the track.", "0.323", Kind.DECIMAL),
+        Field("reelXEnd", "Reel bar", "Bar right edge X", "Just inside the right end of the track.", "0.677", Kind.DECIMAL),
+        Field("fishColors", "Reel bar", "Fish line colours", "Hex colour:tolerance, comma separated. Add one for new custom bars.", "434B5B:20, 000000:12", Kind.TEXT),
+        Field("fishCheckUp", "Reel bar", "Fish line height above", "The fish line must be the fish colour this far above the bar row too (fraction of height). Lower for rods with a short fish line.", "0.014", Kind.DECIMAL),
+        Field("fishCheckDown", "Reel bar", "Fish line height below", "...and this far below it.", "0.037", Kind.DECIMAL),
+        Field("fishMode", "Reel bar", "Find the fish by", "Colour: a tall line in the fish colours (most rods). Stands out: whatever breaks the bar's smooth colour - Stellarwave's reel bar, whose fish is a see-through marker.",
+            "color", Kind.CHOICE, listOf("color" to "Colour", "contrast" to "Stands out")),
+        Field("fishContrast", "Reel bar", "Fish stand-out strength", "Stands-out mode only: how different (R+G+B) from the bar around it the fish must be.", "150", Kind.NUMBER),
+        Field("barMode", "Reel bar", "Find the bar by", "Brightness: bar is brighter than the track (most rods). Edges: bar has glowing edges in a set colour (Pinion Aria, whose bar goes darker than the track).",
+            "brightness", Kind.CHOICE, listOf("brightness" to "Brightness", "edges" to "Glowing edges")),
+        Field("barEdgeColor", "Reel bar", "Bar edge colour", "Edges mode only: hex colour:tolerance of the bar's edges.", "B4ECFC:18", Kind.TEXT),
+        Field("barBrightness", "Reel bar", "Bar brightness (R+G+B)", "Brighter than this = your bar. Must be above the empty track.", "215", Kind.NUMBER),
+        Field("barRedness", "Reel bar", "Red bar strength", "For red bars (Tryhard config): red minus the average of green+blue. 0 = off.", "0", Kind.NUMBER),
+
+        // ---- Reel: control
+        Field("accelHold", "Reel control", "Bar push when holding", "How fast the bar speeds up while held (screen widths/s²). Lower = brakes earlier going left.", "0.6", Kind.DECIMAL),
+        Field("accelRelease", "Reel control", "Bar pull when released", "How fast it speeds up left when let go. Lower = lets go earlier going right (less overshoot).", "1.5", Kind.DECIMAL),
+        Field("latency", "Reel control", "Reaction delay (s)", "Delay between seeing the screen and the game reacting. Raise if it still overshoots.", "0.05", Kind.DECIMAL),
+        Field("reelStyle", "Reel control", "Reel style", "Hold & release: hold until the bar would overshoot, then let go (the bar keeps swinging a little). Steady pulses: near the fish, tap quickly to keep the bar still on it.",
+            "hold", Kind.CHOICE, listOf("hold" to "Hold & release", "pulse" to "Steady pulses"), basic = true),
+        Field("pulseKp", "Reel control", "Pulse: pull to fish", "Steady pulses only: how hard the bar is pulled toward the fish. Higher = follows closer, too high = wobbles.", "20", Kind.DECIMAL),
+        Field("pulseKd", "Reel control", "Pulse: braking", "Steady pulses only: how much bar speed is damped. Raise if it wobbles, lower if it's slow to follow.", "6", Kind.DECIMAL),
+        Field("pulseMinMs", "Reel control", "Pulse: shortest press (ms)", "Steady pulses only: shortest hold or release. Raise if the game misses short taps.", "50", Kind.NUMBER),
+        Field("velSmooth", "Reel control", "Speed smoothing", "0-1. Higher reacts faster to the bar changing speed.", "0.5", Kind.DECIMAL),
+        Field("bias", "Reel control", "Aim offset", "Aim this far right (+) or left (-) of the bar centre.", "0", Kind.DECIMAL),
+        Field("holdX", "Reel control", "Press X", "Where to press while reeling.", "0.5", Kind.DECIMAL),
+        Field("holdY", "Reel control", "Press Y", "", "0.5", Kind.DECIMAL),
+        Field("lostMs", "Reel control", "Reel over after (ms)", "Fish line gone this long = reel finished.", "1500", Kind.NUMBER),
+        Field("rhythmLanes", "Rhythm", "Lane positions X", "Centre of each lane's target ring, left to right (comma separated).", "0.303, 0.434, 0.566, 0.696", Kind.TEXT),
+        Field("rhythmY", "Rhythm", "Target ring Y", "Height of the target rings.", "0.766", Kind.DECIMAL),
+        Field("rhythmOffsetMs", "Rhythm", "Tap timing (ms)", "Each note is tapped once, when it's predicted to reach its ring, shifted by this. Negative = earlier. Raise if you get Good/Bad from tapping early, lower if late.", "-50", Kind.NUMBER),
+        Field("noteChase", "Notes", "Catch falling notes", "Pinion Aria-style rods: catch the ♪ notes falling onto the bar.",
+            "off", Kind.CHOICE, listOf("off" to "Off", "on" to "On"), basic = true),
+        Field("noteChaseFrom", "Notes", "Start chasing a note at", "How far a note must have fallen (0 = top of search area, 1 = bar) before the bar leaves the fish for it.", "0.3", Kind.DECIMAL),
+        Field("noteFarDistance", "Notes", "Far note distance", "Notes further than this from the bar (fraction of the track) are chased twice as early.", "0.4", Kind.DECIMAL),
+        Field("noteMemoryMs", "Notes", "Stick to a note for (ms)", "Keep chasing a note this long after it was last seen, so the bar doesn't jump back to the fish when a note flickers.", "500", Kind.NUMBER),
+        Field("noteColors", "Notes", "Note colours", "Hex colour:tolerance of the falling notes.", "C8C0F0:30", Kind.TEXT),
+        Field("noteTop", "Notes", "Look for notes from Y", "Top of the search area. Higher = sees notes earlier.", "0.10", Kind.DECIMAL),
+        Field("noteBottom", "Notes", "Look for notes down to Y", "Bottom of the search area (just above the bar).", "0.79", Kind.DECIMAL),
+        Field("lullabyMode", "Cast", "Lullaby mode", "The mode you picked for the Lullaby rod in the game. Resistant: tap on the small top mark. Quickening: tap as the hand enters the big light zone. Strengthening: tap in the middle of the light zone at the top (each hit adds progress speed). Other modes: taps any mark (not tested yet).",
+            "resistant", Kind.CHOICE, listOf("resistant" to "Resistant", "quickening" to "Quickening", "strengthening" to "Strengthening",
+                "fortuitous" to "Fortuitous", "prismatic" to "Prismatic", "serenity" to "Serenity"), basic = true),
+        Field("zodiacMode", "Cast", "Stellarwave puzzle", "Auto: signs appear one by one in zodiac order - the macro remembers the order and taps each once. You play: it waits while you solve it.",
+            "auto", Kind.CHOICE, listOf("auto" to "Auto", "manual" to "You play"), basic = true),
+        Field("zodiacSlotsX", "Zodiac", "Sign positions X", "Centre of each of the 12 sign slots on the bar, left to right.",
+            "0.1753, 0.2343, 0.2933, 0.3527, 0.4113, 0.4703, 0.5293, 0.5879, 0.6469, 0.7063, 0.7661, 0.8251", Kind.TEXT),
+        Field("zodiacY", "Zodiac", "Sign row Y", "Height of the row of signs to tap.", "0.875", Kind.DECIMAL),
+        Field("zodiacAppear", "Zodiac", "Sign appear threshold", "How much a slot's outline detail must rise to count as a sign appearing. Raise if it taps empty slots, lower if it misses signs.", "10000", Kind.NUMBER),
+        // ---- Moon clock: a hand swings over a half-ring above the bar; tap as it reaches the mark.
+        Field("clockX", "Clock", "Dial centre X", "Centre of the moon dial (where the hand pivots).", "0.5017", Kind.DECIMAL),
+        Field("clockY", "Clock", "Dial centre Y", "", "0.8139", Kind.DECIMAL),
+        Field("clockRadius", "Clock", "Ring radius", "Middle of the black ring, as a fraction of screen height.", "0.1435", Kind.DECIMAL),
+        Field("clockLeadMs", "Clock", "Tap early by (ms)", "The hand is fast: tap this long before it reaches the mark. Raise if the moon flashes red after the mark, lower if before.", "60", Kind.NUMBER),
+        Field("afterCatchMs", "Reel control", "Wait after catch (ms)", "Pause before the next cast.", "2000", Kind.NUMBER),
+    )
+
+    private val values = ConcurrentHashMap<String, String>()
+
+    init { fields.forEach { values[it.key] = it.default } }
+
+
+    /** Current value text for a field (for the Settings screen). */
+    fun text(key: String): String = values[key] ?: fields.first { it.key == key }.default
+
+    /** Loads the active config (the settings ARE the active config file). */
+    fun load(ctx: Context) {
+        fields.forEach { values[it.key] = it.default }
+        seedProfiles(ctx)
+        val f = configFile(ctx, activeProfile(ctx) ?: DEFAULT_CONFIG)
+        if (!f.exists()) return
+        try {
+            val p = Properties().apply { f.inputStream().use { load(it) } }
+            for (field in fields) {
+                val v = p.getProperty(field.key)?.trim() ?: continue
+                if (validate(field, v) == null) values[field.key] = v
+                else Log.w("FischMacro", "ignoring bad setting ${field.key}=$v")
+            }
+        } catch (e: Exception) {
+            Log.e("FischMacro", "can't read settings", e)
+        }
+    }
+
+    /** Returns an error message, or null if [v] is valid for [field]. */
+    fun validate(field: Field, v: String): String? = when (field.kind) {
+        Kind.DECIMAL -> if (v.toFloatOrNull() == null) "${field.label}: needs a number like 0.5" else null
+        Kind.NUMBER -> if (v.toLongOrNull() == null) "${field.label}: needs a whole number" else null
+        Kind.CHOICE -> if (field.options.none { it.first == v }) "${field.label}: pick one of the options" else null
+        Kind.TEXT -> when {
+            (field.key == "fishColors" || field.key == "noteColors" || field.key == "barEdgeColor") && parseColors(v).isEmpty() -> "${field.label}: use e.g. 434B5B:20, 000000:12"
+            (field.key == "rhythmLanes" || field.key == "zodiacSlotsX") && v.split(",").any { it.trim().toFloatOrNull() == null } ->
+                "${field.label}: use e.g. 0.303, 0.434, 0.566, 0.696"
+            else -> null
+        }
+    }
+
+    /** Validates and saves into the active config. Returns an error message, or null on success. */
+    fun save(ctx: Context, newValues: Map<String, String>): String? {
+        for (field in fields) validate(field, newValues[field.key]?.trim() ?: "")?.let { return it }
+        writeConfig(ctx, activeProfile(ctx) ?: DEFAULT_CONFIG, fields.associate { it.key to newValues.getValue(it.key).trim() })
+        load(ctx)
+        return null
+    }
+
+    /** Resets the ACTIVE config to that rod's preset (or plain defaults for your own configs). */
+    fun resetToDefaults(ctx: Context) {
+        val name = activeProfile(ctx) ?: DEFAULT_CONFIG
+        writeConfig(ctx, name, presetValues(name))
+        load(ctx)
+    }
+
+    // ------------------------------------------------------------------ configs
+    // A config is a complete set of settings for one rod. The active config IS the settings:
+    // switching config switches everything (colours, positions, reel tuning, minigame...).
+
+    const val DEFAULT_CONFIG = "Default"
+
+    /** Built-in rod presets: the values that differ from the normal-bar defaults. */
+    private val PRESETS: Map<String, Map<String, String>> = mapOf(
+        // Physics measured on a Pixel 9, 2026-12-02 (see tune/reel_sim.py).
+        DEFAULT_CONFIG to DEFAULT_REEL,
+        "Tryhard" to mapOf("accelHold" to "0.5", "accelRelease" to "1.5", "latency" to "0.06",
+            "fishColors" to "481416:30", "barRedness" to "30"),
+        "Pinion Aria" to mapOf("fishColors" to "91D8FE:10, 57EEFF:15, C996FC:12",
+            "barBrightness" to "600", "noteChase" to "on", "barMode" to "edges", "barEdgeColor" to "B4ECFC:18",
+            "reelXStart" to "0.315", "reelXEnd" to "0.685", "noteTop" to "0.10", "noteColors" to "D2C5FF:8",
+            "rodNames" to "Pinion Aria"),
+        "Rhythm rod" to mapOf("minigame" to "rhythm", "rodNames" to "Tranquility"),
+        // Dark purple bar: your bar (84,72,161) is lighter than the track (40,38,116) only in its middle
+        // rows, and the black fish line is short (2026-12-02 screenshot, tune/lullaby/user_shot.png).
+        "Halibut Harpoon" to mapOf("rodNames" to "Halibut Harpoon", "reelY" to "0.828", "barMode" to "edges",
+            "barEdgeColor" to "5448A1:18", "fishColors" to "000000:25", "fishCheckUp" to "0.010", "fishCheckDown" to "0.025") + DEFAULT_REEL + HARPOON_MARK,
+        "Lullaby Rod" to mapOf("minigame" to "clock", "rodNames" to "Lullaby"),
+        // Its reel bar (after the puzzle times out) sits lower, with a see-through fish marker.
+        "Stellarwave Melody" to mapOf("minigame" to "zodiac", "rodNames" to "Stellarwave Melody", "reelY" to "0.8796", "reelXStart" to "0.277",
+            "reelXEnd" to "0.724", "barMode" to "edges", "barEdgeColor" to "5A507C:14", "fishMode" to "contrast"),
+    )
+
+    /** Harpoon: a blinking blue "!" above the bar shows where to hold the bar to gain progress (chased like
+     * Pinion Aria's notes; remembered 800 ms through the blinking). Colour from the 2026-12-02 screenshot. */
+    private val HARPOON_MARK get() = mapOf("noteChase" to "on", "noteColors" to "344BDF:22", "noteTop" to "0.74",
+        "noteBottom" to "0.80", "noteChaseFrom" to "0", "noteMemoryMs" to "800")
+
+    private val DEFAULT_REEL get() = mapOf("reelStyle" to "pulse", "accelHold" to "0.47", "accelRelease" to "0.56", "latency" to "0.10")
+
+    private fun presetValues(name: String): Map<String, String> {
+        val over = PRESETS[name] ?: emptyMap()
+        return fields.associate { it.key to (over[it.key] ?: it.default) }
+    }
+
+    private fun profilesDir(ctx: Context) = File(ctx.getExternalFilesDir(null), "profiles").apply { mkdirs() }
+    private fun configFile(ctx: Context, name: String) = File(profilesDir(ctx), "${cleanName(name)}.properties")
+    private fun activeFile(ctx: Context) = File(ctx.getExternalFilesDir(null), "active_profile.txt")
+
+    /** Writes a complete config (every setting) - nothing is left to fall back to another rod's values. */
+    private fun writeConfig(ctx: Context, name: String, vals: Map<String, String>) {
+        val p = Properties()
+        fields.forEach { p.setProperty(it.key, vals[it.key] ?: it.default) }
+        configFile(ctx, name).outputStream().use { p.store(it, "Lunar Macro config: $name") }
+    }
+
+    /** Reads a config, filling any missing setting with the defaults. */
+    private fun readConfig(ctx: Context, name: String): Map<String, String> {
+        val out = fields.associate { it.key to it.default }.toMutableMap()
+        val f = configFile(ctx, name)
+        if (f.exists()) runCatching {
+            val p = Properties().apply { f.inputStream().use { load(it) } }
+            fields.forEach { fld -> p.getProperty(fld.key)?.trim()?.let { v -> if (validate(fld, v) == null) out[fld.key] = v } }
+        }
+        return out
+    }
+
+    private fun advancedFile(ctx: Context) = File(ctx.getExternalFilesDir(null), "show_advanced.txt")
+    fun showAdvanced(ctx: Context) = advancedFile(ctx).exists()
+    fun setShowAdvanced(ctx: Context, on: Boolean) { if (on) advancedFile(ctx).writeText("1") else advancedFile(ctx).delete() }
+
+    fun cleanName(name: String) = name.trim().replace(Regex("[^A-Za-z0-9 _-]"), "").take(30)
+
+    /** Profile names, most recently used/saved first. */
+    fun profileNames(ctx: Context): List<String> {
+        seedProfiles(ctx)
+        return profilesDir(ctx).listFiles { f -> f.name.endsWith(".properties") }
+            ?.sortedWith(compareByDescending<File> { it.lastModified() }.thenBy { it.name.lowercase() })
+            ?.map { it.name.removeSuffix(".properties") } ?: emptyList()
+    }
+
+    /** The active config's name (never null: falls back to Default). */
+    fun activeProfile(ctx: Context): String? {
+        val n = activeFile(ctx).takeIf { it.exists() }?.readText()?.trim()?.ifEmpty { null }
+        return if (n != null && configFile(ctx, n).exists()) n else DEFAULT_CONFIG
+    }
+
+    /** Saves [newValues] as config [name] and makes it active. Returns an error or null. */
+    fun saveProfile(ctx: Context, name: String, newValues: Map<String, String>): String? {
+        val n = cleanName(name)
+        if (n.isEmpty()) return "Type a config name first"
+        for (field in fields) validate(field, newValues[field.key]?.trim() ?: "")?.let { return it }
+        writeConfig(ctx, n, fields.associate { it.key to newValues.getValue(it.key).trim() })
+        activeFile(ctx).writeText(n)
+        load(ctx)
+        return null
+    }
+
+    /** Switches to config [name]: every setting changes to that config's values. */
+    fun loadProfile(ctx: Context, name: String): String? {
+        val f = configFile(ctx, name)
+        if (!f.exists()) return "Config not found"
+        writeConfig(ctx, name, readConfig(ctx, name))   // make it complete
+        f.setLastModified(System.currentTimeMillis())   // "recently used" ordering
+        activeFile(ctx).writeText(cleanName(name))
+        load(ctx)
+        return null
+    }
+
+    fun isDefaultConfig(name: String) = cleanName(name) == DEFAULT_CONFIG
+
+    // ---- auto-pick the config from the rod name in the hotbar (app-wide switch, on by default)
+    private fun autoOffFile(ctx: Context) = File(ctx.getExternalFilesDir(null), "auto_config_off.txt")
+    fun autoConfig(ctx: Context) = !autoOffFile(ctx).exists()
+    fun setAutoConfig(ctx: Context, on: Boolean) { if (on) autoOffFile(ctx).delete() else autoOffFile(ctx).writeText("1") }
+
+    private fun squash(s: String) = s.lowercase().filter { it.isLetterOrDigit() }
+
+    /**
+     * The config whose rod name appears in [slotText] (OCR of the selected hotbar slot, which may add
+     * words like "Herculean Invincible"). Longest name wins; null if none matches.
+     */
+    fun configForRod(ctx: Context, slotText: String): String? {
+        val text = squash(slotText)
+        if (text.isEmpty()) return null
+        val words = slotText.lowercase().replace("'", "").replace("’", "").split(Regex("[^a-z0-9]+")).filter { it.isNotEmpty() }
+        var best: String? = null; var bestLen = 0
+        for (n in profileNames(ctx)) {
+            for (rod in readConfig(ctx, n)["rodNames"].orEmpty().split(",")) {
+                val key = squash(rod)
+                if (key.length < 4 || key.length <= bestLen) continue
+                // Exact (ignoring spaces, so names wrapped over two lines still match), or every word of
+                // the name starts a word in the slot ("Pinion Aria" matches "Pinion's Aria").
+                val keyWords = rod.lowercase().split(Regex("[^a-z0-9]+")).filter { it.isNotEmpty() }
+                val byWords = keyWords.isNotEmpty() && keyWords.all { kw -> words.any { it.startsWith(kw) } }
+                if (text.contains(key) || byWords) { best = n; bestLen = key.length }
+            }
+        }
+        return best
+    }
+
+    /** Human label of the minigame a config plays, e.g. "Reel bar". */
+    fun configMinigame(ctx: Context, name: String): String {
+        val v = readConfig(ctx, name)["minigame"]
+        return fields.first { it.key == "minigame" }.options.firstOrNull { it.first == v }?.second ?: "Reel bar"
+    }
+
+    fun deleteProfile(ctx: Context, name: String) {
+        if (isDefaultConfig(name)) return            // Default can't be deleted
+        configFile(ctx, name).delete()
+        if (activeFile(ctx).takeIf { it.exists() }?.readText()?.trim() == cleanName(name)) activeFile(ctx).writeText(DEFAULT_CONFIG)
+    }
+
+    /** Creates the built-in configs on first run, and upgrades configs from older versions. */
+    private fun seedProfiles(ctx: Context) {
+        val dir = profilesDir(ctx)
+        val v2 = File(dir, ".configs_v2")
+        if (v2.exists()) {
+            if (!configFile(ctx, DEFAULT_CONFIG).exists()) writeConfig(ctx, DEFAULT_CONFIG, presetValues(DEFAULT_CONFIG))
+            // v9: the Halibut Harpoon config chases its blinking "!" marker.
+            val v9 = File(dir, ".configs_v9")
+            if (!v9.exists()) {
+                if (configFile(ctx, "Halibut Harpoon").exists()) {
+                    val cur = readConfig(ctx, "Halibut Harpoon").toMutableMap()
+                    if (cur["noteChase"] == "off") { HARPOON_MARK.forEach { (k, v) -> cur[k] = v }; writeConfig(ctx, "Halibut Harpoon", cur) }
+                }
+                v9.writeText("1")
+            }
+            // v8: the Halibut Harpoon config also gets Default's reel control (steady pulses, measured physics).
+            val v8 = File(dir, ".configs_v8")
+            if (!v8.exists()) {
+                if (configFile(ctx, "Halibut Harpoon").exists()) {
+                    val cur = readConfig(ctx, "Halibut Harpoon").toMutableMap()
+                    if (cur["reelStyle"] == "hold" && cur["accelRelease"] == "1.5") { DEFAULT_REEL.forEach { (k, v) -> cur[k] = v }; writeConfig(ctx, "Halibut Harpoon", cur) }
+                }
+                v8.writeText("1")
+            }
+            // v7: the Halibut Harpoon config.
+            val v7 = File(dir, ".configs_v7")
+            if (!v7.exists()) {
+                if (!configFile(ctx, "Halibut Harpoon").exists()) writeConfig(ctx, "Halibut Harpoon", presetValues("Halibut Harpoon"))
+                v7.writeText("1")
+            }
+            // v6: Default uses steady pulses and the measured bar physics (only where the reel
+            // tuning is still the old default or the values pushed over adb while measuring).
+            val v6 = File(dir, ".configs_v6")
+            if (!v6.exists()) {
+                if (configFile(ctx, DEFAULT_CONFIG).exists()) {
+                    val cur = readConfig(ctx, DEFAULT_CONFIG).toMutableMap()
+                    val tuning = listOf(cur["accelHold"], cur["accelRelease"], cur["latency"])
+                    if (tuning == listOf("0.6", "1.5", "0.05") || tuning == listOf("0.47", "0.56", "0.08")) {
+                        DEFAULT_REEL.forEach { (k, v) -> cur[k] = v }
+                        writeConfig(ctx, DEFAULT_CONFIG, cur)
+                    }
+                }
+                v6.writeText("1")
+            }
+            // v5: rod names for auto-pick, on the built-in configs that don't have one yet.
+            val v5 = File(dir, ".configs_v5")
+            if (!v5.exists()) {
+                for ((name, over) in PRESETS) {
+                    val rn = over["rodNames"] ?: continue
+                    if (!configFile(ctx, name).exists()) continue
+                    val cur = readConfig(ctx, name).toMutableMap()
+                    if (cur["rodNames"].isNullOrBlank()) { cur["rodNames"] = rn; writeConfig(ctx, name, cur) }
+                }
+                v5.writeText("1")
+            }
+            // v4: the Lullaby rod config.
+            val v4 = File(dir, ".configs_v4")
+            if (!v4.exists()) {
+                if (!configFile(ctx, "Lullaby Rod").exists()) writeConfig(ctx, "Lullaby Rod", presetValues("Lullaby Rod"))
+                v4.writeText("1")
+            }
+            // v3: Stellarwave's own reel-bar settings.
+            val v3 = File(dir, ".configs_v3")
+            if (!v3.exists()) {
+                val name = "Stellarwave Melody"
+                if (configFile(ctx, name).exists()) {
+                    val cur = readConfig(ctx, name).toMutableMap()
+                    PRESETS.getValue(name).forEach { (k, v) -> cur[k] = v }
+                    writeConfig(ctx, name, cur)
+                }
+                v3.writeText("1")
+            }
+            return
+        }
+        val fresh = dir.listFiles { f -> f.name.endsWith(".properties") }.isNullOrEmpty()
+        // "Normal rod" becomes "Default".
+        val normal = configFile(ctx, "Normal rod")
+        if (normal.exists() && !configFile(ctx, DEFAULT_CONFIG).exists()) normal.renameTo(configFile(ctx, DEFAULT_CONFIG))
+        if (activeFile(ctx).takeIf { it.exists() }?.readText()?.trim() == "Normal rod") activeFile(ctx).writeText(DEFAULT_CONFIG)
+        // Built-in configs: create missing ones (fresh install) or bring old ones up to date.
+        for ((name, over) in PRESETS) {
+            val f = configFile(ctx, name)
+            if (!f.exists()) {
+                if (fresh || name == DEFAULT_CONFIG) writeConfig(ctx, name, presetValues(name))
+                continue
+            }
+            // Old config: keep the user's values, but the rod-specific keys come from the preset, and
+            // the normal-bar config no longer carries the Tryhard red.
+            val cur = readConfig(ctx, name).toMutableMap()
+            over.forEach { (k, v) -> cur[k] = v }
+            if (name == DEFAULT_CONFIG) {
+                cur["fishColors"] = fields.first { it.key == "fishColors" }.default
+                cur["barRedness"] = fields.first { it.key == "barRedness" }.default
+            }
+            writeConfig(ctx, name, cur)
+        }
+        // Every other (user) config: make it complete.
+        dir.listFiles { f -> f.name.endsWith(".properties") }?.forEach { f ->
+            val n = f.name.removeSuffix(".properties")
+            if (n !in PRESETS) writeConfig(ctx, n, readConfig(ctx, n))
+        }
+        v2.writeText("1")
+        File(dir, ".configs_v3").writeText("1")
+        File(dir, ".configs_v4").writeText("1")
+        File(dir, ".configs_v5").writeText("1")
+        File(dir, ".configs_v6").writeText("1")
+        File(dir, ".configs_v7").writeText("1")
+        File(dir, ".configs_v8").writeText("1")
+        File(dir, ".configs_v9").writeText("1")
+    }
+
+    private fun parseColors(v: String): List<Pair<Int, Int>> = v.split(",").mapNotNull { part ->
+        val bits = part.trim().removePrefix("#").split(":")
+        val col = bits.getOrNull(0)?.trim()?.toIntOrNull(16) ?: return@mapNotNull null
+        val tol = bits.getOrNull(1)?.trim()?.toIntOrNull() ?: 20
+        col to tol
+    }
+
+    private fun f(k: String) = text(k).toFloat()
+    private fun l(k: String) = text(k).toLong()
+
+    val rodSlot get() = l("rodSlot").toInt()
+    val stopOnPause get() = text("pauseMode") == "stop"
+    val castX get() = f("castX")
+    val castY get() = f("castY")
+    val castHoldMs get() = l("castHoldMs")
+    val startDelayMs get() = l("startDelayMs")
+    val biteTimeoutMs get() = l("biteTimeoutS") * 1000
+    val shakeTapPauseMs get() = l("shakeTapPauseMs")
+    val shakeRingBrightness get() = l("shakeRingBrightness").toInt()
+    val shakeInsideMax get() = l("shakeInsideMax").toInt()
+    val shakeRingHits get() = l("shakeRingHits").toInt().coerceIn(1, 16)
+    val reelY get() = f("reelY")
+    val reelXStart get() = f("reelXStart")
+    val reelXEnd get() = f("reelXEnd")
+    val fishColors get() = parseColors(text("fishColors"))
+    val fishCheckUp get() = f("fishCheckUp")
+    val fishCheckDown get() = f("fishCheckDown")
+    val barBrightness get() = l("barBrightness").toInt()
+    val barByEdges get() = text("barMode") == "edges"
+    val fishByContrast get() = text("fishMode") == "contrast"
+    val fishContrast get() = l("fishContrast").toInt()
+    val barEdgeColor get() = parseColors(text("barEdgeColor"))
+    val barRedness get() = l("barRedness").toInt()
+    val accelHold get() = f("accelHold")
+    val accelRelease get() = f("accelRelease")
+    val latency get() = f("latency")
+    val velSmooth get() = f("velSmooth")
+    val reelPulse get() = text("reelStyle") == "pulse"
+    val pulseKp get() = f("pulseKp")
+    val pulseKd get() = f("pulseKd")
+    val pulseMinMs get() = l("pulseMinMs")
+    val bias get() = f("bias")
+    val holdX get() = f("holdX")
+    val holdY get() = f("holdY")
+    val lostMs get() = l("lostMs")
+    val afterCatchMs get() = l("afterCatchMs")
+    val noteChase get() = text("noteChase") == "on"
+    val noteColors get() = parseColors(text("noteColors"))
+    val noteMemoryMs get() = l("noteMemoryMs")
+    val noteChaseFrom get() = f("noteChaseFrom")
+    val noteFarDistance get() = f("noteFarDistance")
+    val noteTop get() = f("noteTop")
+    val noteBottom get() = f("noteBottom")
+    val minigame get() = text("minigame")
+    val isRhythm get() = minigame == "rhythm"
+    val zodiacSlotsX get() = text("zodiacSlotsX").split(",").mapNotNull { it.trim().toFloatOrNull() }
+    val zodiacY get() = f("zodiacY")
+    val zodiacManual get() = text("zodiacMode") != "auto"
+    val zodiacAppear get() = l("zodiacAppear").toInt()
+    val rhythmLanes get() = text("rhythmLanes").split(",").mapNotNull { it.trim().toFloatOrNull() }
+    val rhythmY get() = f("rhythmY")
+    val rhythmOffsetMs get() = l("rhythmOffsetMs")
+    val clockX get() = f("clockX")
+    val clockY get() = f("clockY")
+    val clockRadius get() = f("clockRadius")
+    val clockLeadMs get() = l("clockLeadMs")
+    val lullabyMode get() = text("lullabyMode")
+
+    /** Basic options that only matter for one minigame: shown on Basics only when that minigame is picked. */
+    val onlyFor = mapOf("lullabyMode" to "clock", "zodiacMode" to "zodiac", "reelStyle" to "reel")
+}

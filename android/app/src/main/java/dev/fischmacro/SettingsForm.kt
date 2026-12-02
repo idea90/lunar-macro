@@ -1,0 +1,481 @@
+package dev.fischmacro
+
+import android.content.Context
+import android.graphics.Color
+import android.graphics.Typeface
+import android.text.InputType
+import android.text.TextUtils
+import android.view.Gravity
+import android.view.View
+import android.view.inputmethod.EditorInfo
+import android.widget.EditText
+import android.widget.FrameLayout
+import android.widget.HorizontalScrollView
+import android.widget.LinearLayout
+import android.widget.ScrollView
+import android.widget.TextView
+import android.widget.Toast
+import dev.fischmacro.Ui.Companion.ACCENT
+import dev.fischmacro.Ui.Companion.ACCENT_SOFT
+import dev.fischmacro.Ui.Companion.BAD
+import dev.fischmacro.Ui.Companion.BG
+import dev.fischmacro.Ui.Companion.BOLD
+import dev.fischmacro.Ui.Companion.CARD
+import dev.fischmacro.Ui.Companion.FIELD
+import dev.fischmacro.Ui.Companion.GOOD
+import dev.fischmacro.Ui.Companion.LINE
+import dev.fischmacro.Ui.Companion.MATCH
+import dev.fischmacro.Ui.Companion.MEDIUM
+import dev.fischmacro.Ui.Companion.MUTED
+import dev.fischmacro.Ui.Companion.SUB
+import dev.fischmacro.Ui.Companion.TEXT
+import dev.fischmacro.Ui.Companion.WRAP
+
+/**
+ * The settings UI, shared by the in-game ⚙ panel and the app's Settings screen.
+ *
+ *  header (title, active config, close)
+ *  [ Configs | Basics | Advanced ]   segmented tabs
+ *  scrolling page of grouped white cards
+ *  footer: unsaved-changes status, Reset, Save
+ */
+object SettingsForm {
+
+
+    fun build(ctx: Context, onClose: (() -> Unit)?): View = Builder(ctx, onClose).root
+
+    private class Builder(val ctx: Context, val onClose: (() -> Unit)?) {
+        // Declared before init{} - Kotlin initialises properties in order.
+        val ui = Ui(ctx)
+        fun px(v: Float) = ui.px(v)
+        val inputs = LinkedHashMap<String, EditText>()
+        var baseline: Map<String, String> = emptyMap()
+        val pages = ArrayList<View>()
+        val content = FrameLayout(ctx)
+        val minigameCache = HashMap<String, String>()
+        var pendingDelete: String? = null
+        lateinit var tabs: Ui.Segmented
+        lateinit var subtitle: TextView
+        lateinit var dirtyLabel: TextView
+        lateinit var dirtyDot: View
+        lateinit var saveBtn: TextView
+        lateinit var profileList: LinearLayout
+        lateinit var quickConfigs: LinearLayout
+        lateinit var searchInput: EditText
+        lateinit var nameInput: EditText
+        lateinit var countLabel: TextView
+
+        val root: View
+
+        init {
+            Settings.load(ctx)
+            root = LinearLayout(ctx).apply {
+                orientation = LinearLayout.VERTICAL
+                background = ui.rounded(BG, 22f)
+                clipToOutline = true
+                addView(header())
+                tabs = ui.segmented(listOf("Configs", "Basics", "Advanced"), fill = true) { selectPage(it) }
+                addView(tabs.view, LinearLayout.LayoutParams(MATCH, WRAP).apply { setMargins(px(16f), 0, px(16f), px(4f)) })
+                addView(content, LinearLayout.LayoutParams(MATCH, 0, 1f))
+                addView(footer())
+            }
+            pages += page { configsPage(this) }
+            pages += page { basicsPage(this) }
+            pages += page { advancedPage(this) }
+            pages.forEach { content.addView(it, FrameLayout.LayoutParams(MATCH, MATCH)) }
+            selectPage(1)
+            resetBaseline()
+            refreshConfigs()
+        }
+
+        // ------------------------------------------------------------ chrome
+
+        fun header() = LinearLayout(ctx).apply {
+            orientation = LinearLayout.HORIZONTAL
+            gravity = Gravity.CENTER_VERTICAL
+            setPadding(px(20f), px(14f), px(14f), px(10f))
+            addView(LinearLayout(ctx).apply {
+                orientation = LinearLayout.VERTICAL
+                addView(ui.text("Settings", 20f, TEXT, BOLD))
+                subtitle = ui.text("", 12.5f, SUB).apply {
+                    maxLines = 1; ellipsize = TextUtils.TruncateAt.END
+                    setPadding(0, px(1f), 0, 0)
+                }
+                addView(subtitle)
+            }, LinearLayout.LayoutParams(0, WRAP, 1f))
+            // In-game panel only: hide the floating buttons.
+            TapService.instance?.takeIf { onClose != null && it.overlayShowing }?.let { svc ->
+                addView(ui.iconButton("◑") { svc.setOverlayVisible(false) }, iconParams())
+            }
+            if (onClose != null) addView(ui.iconButton("✕") { onClose.invoke() }, iconParams())
+        }
+
+        fun iconParams() = LinearLayout.LayoutParams(px(36f), px(36f)).apply { marginStart = px(8f) }
+
+        fun footer() = LinearLayout(ctx).apply {
+            orientation = LinearLayout.VERTICAL
+            setBackgroundColor(CARD)
+            addView(View(ctx).apply { setBackgroundColor(LINE) }, LinearLayout.LayoutParams(MATCH, maxOf(1, px(0.7f))))
+            addView(LinearLayout(ctx).apply {
+                orientation = LinearLayout.HORIZONTAL
+                gravity = Gravity.CENTER_VERTICAL
+                setPadding(px(18f), px(10f), px(14f), px(10f))
+                dirtyDot = ui.dot(MUTED)
+                addView(dirtyDot)
+                dirtyLabel = ui.text("", 12.5f, SUB).apply { maxLines = 1; ellipsize = TextUtils.TruncateAt.END }
+                addView(dirtyLabel, LinearLayout.LayoutParams(0, WRAP, 1f))
+                addView(ui.button("Reset", Ui.Style.GHOST) {
+                    Settings.resetToDefaults(ctx)
+                    reloadInputs()
+                    toast("\"${active()}\" reset to its default values")
+                })
+                saveBtn = ui.button("Save", Ui.Style.FILLED) {
+                    val err = Settings.save(ctx, currentValues())
+                    if (err == null) resetBaseline()
+                    toast(err ?: "Saved to \"${active()}\" - applies on the next cast")
+                }
+                addView(saveBtn, LinearLayout.LayoutParams(px(104f), WRAP).apply { marginStart = px(6f) })
+            })
+        }
+
+        fun selectPage(i: Int) {
+            tabs.select(i)
+            pages.forEachIndexed { j, p -> p.visibility = if (i == j) View.VISIBLE else View.GONE }
+        }
+
+        fun page(build: LinearLayout.() -> Unit) = ScrollView(ctx).apply {
+            isVerticalScrollBarEnabled = false
+            clipToPadding = false
+            addView(LinearLayout(ctx).apply {
+                orientation = LinearLayout.VERTICAL
+                setPadding(px(16f), px(2f), px(16f), px(18f))
+                build()
+            })
+        }
+
+        // ------------------------------------------------------------ pages
+
+        fun basicsPage(p: LinearLayout) {
+            p.addView(ui.groupHeader("Rod config"))
+            quickConfigs = LinearLayout(ctx).apply { orientation = LinearLayout.HORIZONTAL }
+            p.addView(HorizontalScrollView(ctx).apply {
+                isHorizontalScrollBarEnabled = false
+                addView(quickConfigs)
+            })
+            p.addView(ui.groupHeader("Basic options"))
+            val onlyRows = ArrayList<Pair<String, List<View>>>()   // minigame -> its row (+ divider)
+            p.addView(ui.card().apply {
+                Settings.fields.filter { it.basic }.forEach { f ->
+                    val before = childCount
+                    with(ui) { addRow(fieldRow(f)) }
+                    Settings.onlyFor[f.key]?.let { game -> onlyRows += game to (before until childCount).map { getChildAt(it) } }
+                }
+            })
+            // Mode options for one minigame (Lullaby mode, Stellarwave puzzle) only show for that minigame.
+            fun showOnly() {
+                val game = inputs["minigame"]?.text?.toString()
+                onlyRows.forEach { (g, views) -> views.forEach { it.visibility = if (g == game) View.VISIBLE else View.GONE } }
+            }
+            inputs["minigame"]?.let { watch(it) { showOnly() } }
+            showOnly()
+            p.addView(ui.text("Switching config changes every setting at once. Edits apply on the next cast after you press Save.",
+                12f, MUTED).apply { setPadding(px(6f), px(10f), px(6f), 0) })
+        }
+
+        fun advancedPage(p: LinearLayout) {
+            p.addView(ui.text("Fine-tuning for this config. Positions are fractions of the screen (0 = left/top, 1 = right/bottom).",
+                12f, MUTED).apply { setPadding(px(6f), px(10f), px(6f), px(4f)) })
+            val about = mapOf(
+                "Cast" to "Where and how long to hold",
+                "Shake" to "Finding and tapping SHAKE",
+                "Reel bar" to "Recognising the bar and fish",
+                "Reel control" to "How hard the bar is driven",
+                "Rhythm" to "The 4-lane rhythm minigame",
+                "Notes" to "Falling ♪ notes (Pinion Aria)",
+                "Zodiac" to "Stellarwave Melody signs",
+                "Clock" to "Lullaby: tap when the hand hits the mark")
+            val sections = Settings.fields.filter { !it.basic }.map { it.section }.distinct()
+            for (section in sections) {
+                val fields = Settings.fields.filter { it.section == section && !it.basic }
+                p.addView(expandable(section, about[section] ?: "", fields.size) { body ->
+                    fields.forEach { with(ui) { body.addRow(fieldRow(it)) } }
+                }, LinearLayout.LayoutParams(MATCH, WRAP).apply { topMargin = px(10f) })
+            }
+        }
+
+        /** Card whose header row shows title, summary and count; tap to unfold its settings. */
+        fun expandable(title: String, about: String, count: Int, fill: (LinearLayout) -> Unit) = ui.card().apply {
+            val body = LinearLayout(ctx).apply { orientation = LinearLayout.VERTICAL; visibility = View.GONE }
+            val chevron = ui.text("›", 22f, MUTED)
+            val line = View(ctx).apply { setBackgroundColor(LINE); visibility = View.GONE }
+            addView(LinearLayout(ctx).apply {
+                orientation = LinearLayout.HORIZONTAL
+                gravity = Gravity.CENTER_VERTICAL
+                setPadding(px(16f), px(12f), px(16f), px(12f))
+                background = ui.pressable(Color.TRANSPARENT, 16f)
+                addView(LinearLayout(ctx).apply {
+                    orientation = LinearLayout.VERTICAL
+                    addView(ui.text(title, 15.5f, TEXT, MEDIUM))
+                    addView(ui.text(about, 12f, MUTED).apply { setPadding(0, px(1f), 0, 0) })
+                }, LinearLayout.LayoutParams(0, WRAP, 1f))
+                addView(ui.text("$count", 12f, SUB, MEDIUM).apply {
+                    background = ui.rounded(FIELD, 10f)
+                    setPadding(px(8f), px(2f), px(8f), px(2f))
+                }, LinearLayout.LayoutParams(WRAP, WRAP).apply { marginEnd = px(10f) })
+                addView(chevron)
+                setOnClickListener {
+                    val open = body.visibility != View.VISIBLE
+                    body.visibility = if (open) View.VISIBLE else View.GONE
+                    line.visibility = body.visibility
+                    chevron.animate().rotation(if (open) 90f else 0f).setDuration(150).start()
+                }
+            })
+            addView(line, LinearLayout.LayoutParams(MATCH, maxOf(1, px(0.7f))))
+            fill(body)
+            addView(body)
+        }
+
+        fun configsPage(p: LinearLayout) {
+            // search
+            searchInput = input("⌕  Search configs")
+            watch(searchInput) { refreshConfigs() }
+            p.addView(LinearLayout(ctx).apply {
+                orientation = LinearLayout.HORIZONTAL
+                gravity = Gravity.CENTER_VERTICAL
+                setPadding(0, px(10f), 0, 0)
+                addView(searchInput, LinearLayout.LayoutParams(0, WRAP, 1f))
+                countLabel = ui.text("", 12f, MUTED).apply { setPadding(px(12f), 0, px(4f), 0) }
+                addView(countLabel)
+            })
+
+            p.addView(ui.groupHeader("Your configs"))
+            profileList = ui.card()
+            p.addView(profileList)
+
+            p.addView(ui.groupHeader("New config"))
+            p.addView(ui.card().apply {
+                nameInput = input("Name, e.g. Tryhard").apply { background = null }
+                addView(LinearLayout(ctx).apply {
+                    orientation = LinearLayout.HORIZONTAL
+                    gravity = Gravity.CENTER_VERTICAL
+                    setPadding(px(4f), px(6f), px(8f), px(6f))
+                    addView(nameInput, LinearLayout.LayoutParams(0, WRAP, 1f))
+                    addView(ui.button("Create", Ui.Style.FILLED) {
+                        val n = nameInput.text.toString()
+                        val err = Settings.saveProfile(ctx, n, currentValues())
+                        if (err == null) { nameInput.setText(""); resetBaseline(); minigameCache.clear() }
+                        toast(err ?: "Created \"${Settings.cleanName(n)}\" from the current settings")
+                        refreshConfigs()
+                    }.apply { setPadding(px(16f), px(8f), px(16f), px(8f)) })
+                })
+            })
+            p.addView(ui.text("A new config copies every current setting. Tap a config to switch to it.",
+                12f, MUTED).apply { setPadding(px(6f), px(10f), px(6f), 0) })
+        }
+
+        fun refreshConfigs() {
+            val active = active()
+            subtitle.text = "Config · $active"
+            val all = Settings.profileNames(ctx)  // most recently used first
+            val ordered = listOf(active).filter { it in all } + all.filter { it != active }
+
+            // Quick switcher chips on Basics
+            if (::quickConfigs.isInitialized) {
+                quickConfigs.removeAllViews()
+                ordered.take(12).forEach { name ->
+                    val on = name == active
+                    quickConfigs.addView(ui.text(name, 13f, if (on) Ui.ON_ACCENT else TEXT, MEDIUM).apply {
+                        setPadding(px(14f), px(8f), px(14f), px(8f))
+                        background = if (on) ui.pressable(ACCENT, 18f) else ui.pressable(CARD, 18f, Ui.STROKE)
+                        setOnClickListener { if (!on) switchTo(name) }
+                    }, LinearLayout.LayoutParams(WRAP, WRAP).apply { marginEnd = px(8f) })
+                }
+                if (all.size > 12) quickConfigs.addView(ui.text("All ›", 13f, SUB, MEDIUM).apply {
+                    setPadding(px(10f), px(8f), px(10f), px(8f))
+                    setOnClickListener { selectPage(0) }
+                })
+            }
+
+            if (!::profileList.isInitialized) return
+            profileList.removeAllViews()
+            val q = searchInput.text.toString().trim()
+            val shown = ordered.filter { q.isEmpty() || it.contains(q, ignoreCase = true) }
+            countLabel.text = if (q.isEmpty()) "${all.size}" else "${shown.size} / ${all.size}"
+            if (shown.isEmpty()) profileList.addView(ui.text(
+                if (all.isEmpty()) "No configs yet" else "Nothing matches \"$q\"", 13f, MUTED).apply {
+                setPadding(px(16f), px(16f), px(16f), px(16f))
+            })
+            for (name in shown.take(200)) with(ui) { profileList.addRow(configRow(name, name == active)) }
+        }
+
+        fun configRow(name: String, isActive: Boolean) = LinearLayout(ctx).apply {
+            orientation = LinearLayout.HORIZONTAL
+            gravity = Gravity.CENTER_VERTICAL
+            setPadding(px(14f), px(10f), px(10f), px(10f))
+            background = ui.pressable(Color.TRANSPARENT, 16f)
+            setOnClickListener { if (!isActive) switchTo(name) }
+            // avatar with the first letter
+            addView(ui.text(name.take(1).uppercase(), 15f, if (isActive) Ui.ON_ACCENT else TEXT, MEDIUM).apply {
+                gravity = Gravity.CENTER
+                background = ui.rounded(if (isActive) ACCENT else FIELD, 18f)
+            }, LinearLayout.LayoutParams(px(36f), px(36f)).apply { marginEnd = px(12f) })
+            addView(LinearLayout(ctx).apply {
+                orientation = LinearLayout.VERTICAL
+                addView(ui.text(name, 15f, TEXT, MEDIUM).apply { maxLines = 1; ellipsize = TextUtils.TruncateAt.END })
+                val mg = minigameCache.getOrPut(name) { Settings.configMinigame(ctx, name) }
+                val tags = listOfNotNull(mg, if (Settings.isDefaultConfig(name)) "Built-in" else null).joinToString(" · ")
+                addView(ui.text(tags, 12f, MUTED).apply { maxLines = 1; ellipsize = TextUtils.TruncateAt.END })
+            }, LinearLayout.LayoutParams(0, WRAP, 1f))
+            if (isActive) addView(ui.text("Active", 12f, GOOD, MEDIUM).apply {
+                background = ui.rounded(Color.argb(36, Color.red(GOOD), Color.green(GOOD), Color.blue(GOOD)), 10f)
+                setPadding(px(10f), px(4f), px(10f), px(4f))
+            })
+            else if (!Settings.isDefaultConfig(name)) {
+                val confirming = pendingDelete == name
+                addView(ui.text(if (confirming) "Delete?" else "✕", if (confirming) 12.5f else 13f,
+                    if (confirming) Color.WHITE else MUTED, MEDIUM).apply {
+                    gravity = Gravity.CENTER
+                    background = if (confirming) ui.pressable(BAD, 14f) else ui.pressable(Color.TRANSPARENT, 14f)
+                    setPadding(px(10f), px(6f), px(10f), px(6f))
+                    setOnClickListener {
+                        if (!confirming) pendingDelete = name
+                        else { Settings.deleteProfile(ctx, name); pendingDelete = null; minigameCache.remove(name); toast("Deleted \"$name\"") }
+                        refreshConfigs()
+                    }
+                })
+            }
+        }
+
+        fun switchTo(name: String) {
+            val err = Settings.loadProfile(ctx, name)
+            if (err == null) { reloadInputs(); pendingDelete = null }
+            toast(err ?: "Switched to \"$name\"")
+            refreshConfigs()
+        }
+
+        // ------------------------------------------------------------ setting rows
+
+        fun labels(f: Settings.Field) = LinearLayout(ctx).apply {
+            orientation = LinearLayout.VERTICAL
+            addView(ui.text(f.label, 14.5f, TEXT))
+            if (f.help.isNotEmpty()) addView(ui.text(f.help, 12f, MUTED).apply { setPadding(0, px(2f), 0, 0) })
+        }
+
+        fun fieldRow(f: Settings.Field): View {
+            if (f.kind == Settings.Kind.CHOICE) {
+                val isSwitch = f.options.size == 2 && f.options[0].first == "off" && f.options[1].first == "on"
+                return if (isSwitch) switchRow(f) else choiceRow(f)
+            }
+            val input = EditText(ctx).apply {
+                setText(Settings.text(f.key))
+                isSingleLine = true
+                imeOptions = EditorInfo.IME_ACTION_DONE
+                textSize = 14f; setTextColor(TEXT); typeface = MEDIUM
+                gravity = if (f.kind == Settings.Kind.TEXT) Gravity.START or Gravity.CENTER_VERTICAL else Gravity.END or Gravity.CENTER_VERTICAL
+                background = ui.rounded(FIELD, 10f)
+                setPadding(px(12f), px(8f), px(12f), px(8f))
+                inputType = when (f.kind) {
+                    Settings.Kind.DECIMAL -> InputType.TYPE_CLASS_NUMBER or
+                        InputType.TYPE_NUMBER_FLAG_DECIMAL or InputType.TYPE_NUMBER_FLAG_SIGNED
+                    Settings.Kind.NUMBER -> InputType.TYPE_CLASS_NUMBER
+                    else -> InputType.TYPE_CLASS_TEXT
+                }
+            }
+            register(f.key, input)
+            return LinearLayout(ctx).apply {
+                setPadding(px(16f), px(12f), px(14f), px(12f))
+                if (f.kind == Settings.Kind.TEXT) {
+                    orientation = LinearLayout.VERTICAL
+                    addView(labels(f))
+                    addView(input, LinearLayout.LayoutParams(MATCH, WRAP).apply { topMargin = px(8f) })
+                } else {
+                    orientation = LinearLayout.HORIZONTAL
+                    gravity = Gravity.CENTER_VERTICAL
+                    addView(labels(f), LinearLayout.LayoutParams(0, WRAP, 1f).apply { marginEnd = px(12f) })
+                    addView(input, LinearLayout.LayoutParams(px(92f), WRAP))
+                }
+            }
+        }
+
+        /** Off/On choices become a switch. The value lives in a hidden EditText so Save/Load/Reset work the same. */
+        fun switchRow(f: Settings.Field): View {
+            val value = EditText(ctx).apply { setText(Settings.text(f.key)) }
+            val onValue = f.options[1].first; val offValue = f.options[0].first
+            val (sw, paint) = ui.switch { value.setText(if (value.text.toString() == onValue) offValue else onValue) }
+            watch(value) { paint(value.text.toString() == onValue) }
+            paint(value.text.toString() == onValue)
+            register(f.key, value)
+            return LinearLayout(ctx).apply {
+                orientation = LinearLayout.HORIZONTAL
+                gravity = Gravity.CENTER_VERTICAL
+                setPadding(px(16f), px(12f), px(14f), px(12f))
+                setOnClickListener { sw.performClick() }
+                addView(labels(f), LinearLayout.LayoutParams(0, WRAP, 1f).apply { marginEnd = px(12f) })
+                addView(sw)
+            }
+        }
+
+        /** Other choices = segmented control. */
+        fun choiceRow(f: Settings.Field): View {
+            val value = EditText(ctx).apply { setText(Settings.text(f.key)) }
+            val fill = f.options.size <= 3
+            val seg = ui.segmented(f.options.map { it.second }, fill) { value.setText(f.options[it].first) }
+            fun paint() = seg.select(f.options.indexOfFirst { it.first == value.text.toString() })
+            watch(value) { paint() }
+            paint()
+            register(f.key, value)
+            return LinearLayout(ctx).apply {
+                orientation = LinearLayout.VERTICAL
+                setPadding(px(16f), px(12f), px(14f), px(12f))
+                addView(labels(f))
+                addView(seg.view, LinearLayout.LayoutParams(if (fill) MATCH else WRAP, WRAP).apply { topMargin = px(10f) })
+            }
+        }
+
+        // ------------------------------------------------------------ state
+
+        fun register(key: String, e: EditText) {
+            inputs[key] = e
+            watch(e) { refreshDirty() }
+        }
+
+        fun currentValues() = inputs.mapValues { it.value.text.toString() }
+
+        fun reloadInputs() {
+            inputs.forEach { (k, e) -> e.setText(Settings.text(k)) }
+            resetBaseline()
+        }
+
+        fun resetBaseline() {
+            baseline = currentValues()
+            refreshDirty()
+        }
+
+        fun refreshDirty() {
+            if (!::saveBtn.isInitialized) return
+            val changed = inputs.count { (k, e) -> e.text.toString().trim() != baseline[k]?.trim() }
+            dirtyDot.background = ui.rounded(if (changed > 0) Ui.WARN else GOOD, 4f)
+            dirtyLabel.text = if (changed > 0) "$changed unsaved change${if (changed == 1) "" else "s"}" else "All changes saved"
+            saveBtn.background = ui.pressable(if (changed > 0) ACCENT else ACCENT_SOFT, 12f)
+        }
+
+        fun active() = Settings.activeProfile(ctx) ?: Settings.DEFAULT_CONFIG
+
+        fun input(hintText: String) = EditText(ctx).apply {
+            hint = hintText
+            isSingleLine = true
+            imeOptions = EditorInfo.IME_ACTION_DONE; textSize = 14f
+            setTextColor(TEXT); setHintTextColor(MUTED)
+            background = ui.rounded(CARD, 12f)
+            setPadding(px(14f), px(10f), px(14f), px(10f))
+        }
+
+        fun watch(e: EditText, onChange: () -> Unit) = e.addTextChangedListener(object : android.text.TextWatcher {
+            override fun afterTextChanged(x: android.text.Editable?) = onChange()
+            override fun beforeTextChanged(s: CharSequence?, a: Int, b: Int, c: Int) {}
+            override fun onTextChanged(s: CharSequence?, a: Int, b: Int, c: Int) {}
+        })
+
+        fun toast(msg: String) = Toast.makeText(ctx, msg, Toast.LENGTH_SHORT).show()
+    }
+}
