@@ -57,6 +57,15 @@ class ReelReaderTest {
     @Test fun glorp() { reel("glorp_154224", "Blade Of Glorp", 0.487f, 0.395f); reel("glorp_153733", "Blade Of Glorp", 0.500f, 0.495f) }
     /** Dark rock behind Glorp's see-through track (x ~0.351-0.356) also matches the fish colours. It used to be
      *  averaged in with the real fish line (0.500); now the tall thin line wins (2026-12-04). */
+    /** Tryhard (2026-12-04): bright red bar 1139..1284 px, fish pill at ~1212; the live run found no reel. */
+    @Test fun tryhard() = reel("tryhard_175100", "Tryhard", 0.500f, 0.500f)
+
+    /** Pinion Aria (2026-12-04): pastel bar ~1070..1355 px with a cyan glow, cyan->violet fish line at ~1211. */
+    @Test fun pinion() = reel("pinion_175117", "Pinion Aria", 0.500f, 0.500f)
+
+    /** Fabulous Rod (2026-12-04): pink-white bar 984..1439 px, pink fish line at 1211. */
+    @Test fun fabulous() = reel("fabulous_220032", "Fabulous Rod", 0.500f, 0.500f)
+
     @Test fun glorpScreenshotLime() = reel("glorp_175136", "Blade Of Glorp", 0.500f, 0.495f)
 
     /** Synthetic Glorp frame like the 2026-12-04 video: lime bar 0.55-0.675, thin tall fish line at 0.608,

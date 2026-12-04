@@ -188,13 +188,28 @@ object Settings {
     private val PRESETS: Map<String, Map<String, String>> = mapOf(
         // Physics measured on a Pixel 9, 2026-12-02 (see tune/reel_sim.py).
         DEFAULT_CONFIG to DEFAULT_REEL,
-        "Tryhard" to mapOf("rodNames" to "Tryhard Rod", "accelHold" to "0.5", "accelRelease" to "1.5", "latency" to "0.06",
-            "fishColors" to "481416:30", "barRedness" to "30"),
+        // Bright red bar; the fish line is dark red over it and dark grey above/below. Read on the bar's
+        // middle row (0.819 was its rounded top edge); the fish check reaches 24 px up / 28 px down (15 px up
+        // hit the track's red outline at row 888, 40 px down was past the pill, on grass); the track (52,48,40) isn't dark next to this bar, so
+        // the dark-track check is off - the redness alone finds it (screenshot 2026-12-04, live run found
+        // no reel at all). Measured pulse control like the other bar rods (was old bang-bang, release 1.5).
+        "Tryhard" to mapOf("rodNames" to "Tryhard Rod", "fishColors" to "481416:30", "barRedness" to "30",
+            "reelY" to "0.837", "trackDark" to "0", "fishCheckUp" to "0.0225", "fishCheckDown" to "0.026") + DEFAULT_REEL,
+        // Wiki (user's screenshot 2026-12-04): "+100% bar movement speed"; a missed note costs -10% progress,
+        // -10% progress speed, +50% fish speed (a catch only gives +3% / +5%); 7 in a row = Resonance (the fish
+        // follows the bar). Measured on tune/pinion/pinion_base.log: hold +0.80, release -0.77 /s^2 (normal rods
+        // 0.47/0.56). 5 of ~24 notes were missed, chasing only from 30% fallen with the old physics -> chase at
+        // once (noteChaseFrom 0) with pulse control on the measured physics.
         "Pinion Aria" to mapOf("fishColors" to "91D8FE:10, 57EEFF:15, C996FC:12",
+            "reelStyle" to "pulse", "accelHold" to "0.80", "accelRelease" to "0.77", "latency" to "0.10", "noteChaseFrom" to "0",
             "barBrightness" to "600", "noteChase" to "on", "barMode" to "edges", "barEdgeColor" to "B4ECFC:18",
             "reelXStart" to "0.315", "reelXEnd" to "0.685", "noteTop" to "0.10", "noteColors" to "D2C5FF:8",
             "rodNames" to "Pinion Aria"),
         "Rhythm rod" to mapOf("minigame" to "rhythm", "rodNames" to "Tranquility"),
+        // Bright pink-white bar on a dark track, solid pink fish line (232,193,209) over and around it; read on
+        // the bar's middle row (bar rows ~878-926); the line ends ~933, so the fish check reaches 27 px down (not 40).
+        // Screenshot 2026-12-04.
+        "Fabulous Rod" to mapOf("rodNames" to "Fabulous Rod", "fishColors" to "E8C1D1:12", "reelY" to "0.833", "fishCheckDown" to "0.025") + DEFAULT_REEL,
         // Bar turns dim brown when the fish is outside it and lime when inside: found by either colour (edges
         // mode = extent of matching pixels). Fish core: dark over the track, olive over the bar. Short fish
         // check so it stays within the bar's height (2026-12-02 screenshots, calib/rods/).
@@ -329,6 +344,11 @@ object Settings {
     fun autoConfig(ctx: Context) = !autoOffFile(ctx).exists()
     fun setAutoConfig(ctx: Context, on: Boolean) { if (on) autoOffFile(ctx).delete() else autoOffFile(ctx).writeText("1") }
 
+    // ---- quick cast (app-wide, off by default): just tap instead of holding for a Perfect cast
+    private fun quickCastFile(ctx: Context) = File(baseDir(ctx), "quick_cast.txt")
+    fun quickCast(ctx: Context) = quickCastFile(ctx).exists()
+    fun setQuickCast(ctx: Context, on: Boolean) { if (on) quickCastFile(ctx).writeText("1") else quickCastFile(ctx).delete() }
+
     private fun squash(s: String) = s.lowercase().filter { it.isLetterOrDigit() }
 
     /** True if [key] occurs somewhere in [text] with at most [maxEdits] letter edits (Sellers' algorithm). */
@@ -395,6 +415,40 @@ object Settings {
         val v2 = File(dir, ".configs_v2")
         if (v2.exists()) {
             if (!configFile(ctx, DEFAULT_CONFIG).exists()) writeConfig(ctx, DEFAULT_CONFIG, presetValues(DEFAULT_CONFIG))
+            // v23: the Fabulous Rod config.
+            val v23 = File(dir, ".configs_v23")
+            if (!v23.exists()) {
+                if (!configFile(ctx, "Fabulous Rod").exists()) writeConfig(ctx, "Fabulous Rod", presetValues("Fabulous Rod"))
+                v23.writeText("1")
+            }
+            // v22: Pinion Aria: measured (faster) physics + pulse control, and chase notes as soon as they're seen.
+            val v22 = File(dir, ".configs_v22")
+            if (!v22.exists()) {
+                if (configFile(ctx, "Pinion Aria").exists()) {
+                    val cur = readConfig(ctx, "Pinion Aria").toMutableMap()
+                    if (cur["reelStyle"] == "hold" && cur["accelRelease"] == "1.5") {
+                        cur["reelStyle"] = "pulse"; cur["accelHold"] = "0.80"; cur["accelRelease"] = "0.77"; cur["latency"] = "0.10"
+                    }
+                    if (cur["noteChaseFrom"] == "0.3") cur["noteChaseFrom"] = "0"
+                    writeConfig(ctx, "Pinion Aria", cur)
+                }
+                v22.writeText("1")
+            }
+            // v21: Tryhard reads its bar again (row + dark-track check) and gets the measured pulse control.
+            // Only values still at the old defaults are changed.
+            val v21 = File(dir, ".configs_v21")
+            if (!v21.exists()) {
+                if (configFile(ctx, "Tryhard").exists()) {
+                    val cur = readConfig(ctx, "Tryhard").toMutableMap()
+                    if (cur["reelY"] == "0.819") cur["reelY"] = "0.837"
+                    if (cur["trackDark"] == "0.7") cur["trackDark"] = "0"
+                    if (cur["fishCheckUp"] == "0.014") cur["fishCheckUp"] = "0.0225"
+                    if (cur["fishCheckDown"] == "0.037") cur["fishCheckDown"] = "0.026"
+                    if (cur["reelStyle"] == "hold" && cur["accelRelease"] == "1.5") DEFAULT_REEL.forEach { (k, v) -> cur[k] = v }
+                    writeConfig(ctx, "Tryhard", cur)
+                }
+                v21.writeText("1")
+            }
             // v20: Blade Of Glorp parks the bar during its laser warning (video + wiki 2026-12-04).
             val v20 = File(dir, ".configs_v20")
             if (!v20.exists()) {
@@ -596,6 +650,9 @@ object Settings {
         File(dir, ".configs_v18").writeText("1")
         File(dir, ".configs_v19").writeText("1")
         File(dir, ".configs_v20").writeText("1")
+        File(dir, ".configs_v21").writeText("1")
+        File(dir, ".configs_v22").writeText("1")
+        File(dir, ".configs_v23").writeText("1")
     }
 
     private fun parseColors(v: String): List<Pair<Int, Int>> = v.split(",").mapNotNull { part ->

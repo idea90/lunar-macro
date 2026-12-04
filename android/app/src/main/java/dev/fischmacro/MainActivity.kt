@@ -109,6 +109,14 @@ class MainActivity : Activity() {
                 with(ui) {
                     addRow(optionRow(R.drawable.ic_sparkles, "Auto-pick config from rod", "Reads the rod name in your hotbar before each cast") { asw.performClick() }
                         .apply { addView(asw) })
+                    lateinit var paintQuick: (Boolean) -> Unit
+                    val (qsw, qp) = ui.switch {
+                        val on = !Settings.quickCast(this@MainActivity)
+                        Settings.setQuickCast(this@MainActivity, on); paintQuick(on)
+                    }
+                    paintQuick = qp; qp(Settings.quickCast(this@MainActivity))
+                    addRow(optionRow(R.drawable.ic_tap, "Quick cast", "Short 0.3 s hold (faster). Off = hold for a Perfect cast") { qsw.performClick() }
+                        .apply { addView(qsw) })
                     addRow(optionRow(R.drawable.ic_sliders, "Settings", "Configs, rods and fine-tuning") {
                         startActivity(Intent(this@MainActivity, SettingsActivity::class.java))
                     }.apply { addView(ui.icon(R.drawable.ic_chevron_right, MUTED, 18f)) })

@@ -272,7 +272,35 @@ class MacroService : Service() {
         (1..9).firstOrNull { slotState(f, it) == Slot.SELECTED }?.let { SlotSig(it) }
 
     /** The pause after a catch, before the next cast. */
-    private fun afterCatch() = Thread.sleep(Settings.afterCatchMs)
+    /**
+     * After a catch: cast again as soon as the game is idle. The hotbar is hidden during a minigame and
+     * comes back the moment it ends (video 2026-12-04: back at the reel's close, while the old fixed wait
+     * cast ~4 s later). Wait for it (2 frames), then a short settle; "Wait after catch" is only the cap.
+     */
+    private fun afterCatch() {
+        val end = System.currentTimeMillis() + Settings.afterCatchMs
+        var seen = 0
+        while (running && System.currentTimeMillis() < end) {
+            if (withFrame { hotbarBack(it) }?.getOrNull() == true) { if (++seen >= 2) break } else seen = 0
+            Thread.sleep(30)
+        }
+        if (seen >= 2) Thread.sleep(minOf(Config.CAST_SETTLE_MS, maxOf(0L, end - System.currentTimeMillis())))
+    }
+
+    /** The hotbar is back = the minigame is over. Idle screens: 8-9 of 9 slot borders look like borders;
+     *  minigames 0-7 (Bellona's Waraxe's white bars give 7), so this needs 8 (screenshots 2026-12-04). */
+    private fun hotbarBack(f: Frame) = borderCount(f) >= Config.HOTBAR_BACK
+
+    private fun borderCount(f: Frame): Int {
+        fun border(i: Int): Int {
+            val x = ((Config.HOTBAR_X0 + (i - 1) * Config.HOTBAR_PITCH + Config.HOTBAR_BORDER_INSET) * f.w).toInt()
+            return f.pixel(x.coerceIn(0, f.w - 1), (Config.HOTBAR_BORDER_Y * f.h).toInt().coerceIn(0, f.h - 1))
+        }
+        fun unselected(c: Int) = matches(c, 0x1E1E1E, 4) || matches(c, 0xB5B671, 6)
+        fun brightBorder(c: Int) = maxOf(c shr 16 and 0xFF, c shr 8 and 0xFF, c and 0xFF) >= 200 &&
+            (c shr 16 and 0xFF) + (c shr 8 and 0xFF) + (c and 0xFF) >= 450
+        return (1..9).count { unselected(border(it)) || brightBorder(border(it)) }
+    }
 
     private fun tapper(): TapService =
         TapService.instance ?: throw IllegalStateException("Accessibility service is off")
@@ -369,9 +397,13 @@ class MacroService : Service() {
     }
 
     private fun cast() {
-        Log.d(TAG, "cast")
-        tapper().hold(Settings.castX, Settings.castY, Settings.castHoldMs)
-        Thread.sleep(Settings.castHoldMs + 500)
+        // Quick cast (app switch): a short hold instead of holding for a Perfect cast. A plain tap didn't
+        // cast at all (live 2026-12-04: 3 taps, no bite), so it's a QUICK_CAST_HOLD_MS hold.
+        val quick = Settings.quickCast(this)
+        val holdMs = if (quick) Config.QUICK_CAST_HOLD_MS else Settings.castHoldMs
+        Log.d(TAG, if (quick) "cast (quick ${holdMs}ms)" else "cast")
+        tapper().hold(Settings.castX, Settings.castY, holdMs)
+        Thread.sleep(holdMs + if (quick) Config.QUICK_CAST_WAIT_MS else 500)
         // The cast's Power bar must be gone now. If it's still up, the game never got the finger lift:
         // Android's touch state is stuck. Try one quick tap to release it; if that fails, stop and say so.
         if (withFrame { powerBarShowing(it) }?.getOrNull() == true) {
@@ -953,6 +985,7 @@ class MacroService : Service() {
         val tracker = if (Settings.smartBar && !Settings.fishByContrast)
             BarTracker(Settings.reelXStart, Settings.reelXEnd, accelHold, accelRelease, latency) else null
         var lastHold = false
+        var hotbarFrames = 0
         ReelReader.resetFish()
         // Blade Of Glorp: park the bar on the fish during the laser warning, ride out the strike.
         val laser = if (Settings.laserPark) LaserWatch() else null
@@ -960,7 +993,7 @@ class MacroService : Service() {
         var rec: ReelRecorder? = null; var recTried = false
         try {
             while (running && !paused) {
-                val (r0, noteX) = withFrame { f ->
+                val (r0, noteX, hotbar) = withFrame { f ->
                     val frameNs = System.nanoTime()
                     if (!recTried) { recTried = true; rec = ReelRecorder.startIfOn(this, f.w, f.h) }
                     rec?.frame(f, frameNs, lastHold)
@@ -970,14 +1003,19 @@ class MacroService : Service() {
                         it.freezeWidth = strike
                     }
                     val reel = if (tracker != null) tracker.update(f, frameNs, lastHold) else ReelReader.read(f)
-                    reel to (if (chaseNotes && reel != null) findNote(f, reel.fish, noteColors) else null)
+                    Triple(reel, if (chaseNotes && reel != null) findNote(f, reel.fish, noteColors) else null,
+                        reel == null && hotbarBack(f))
                 }?.getOrNull() ?: break
                 val now = System.nanoTime()
                 val r = r0
                 if (r == null) {
+                    // The hotbar is back = the reel closed: stop now, not "Reel over after" later (that wait
+                    // is for gaps INSIDE a reel, when the hotbar stays hidden).
+                    if (hotbar) { if (++hotbarFrames >= 2) { Log.d(TAG, "reel over: hotbar back"); break } } else hotbarFrames = 0
                     if ((now - lastSeen) / 1_000_000 > Settings.lostMs) break
                     continue
                 }
+                hotbarFrames = 0
                 // Nothing moved for a long time = a still picture that looks like a reel: stop.
                 if (abs(r.fish - frozenFish) > 0.0005f || abs(r.bar - frozenBar) > 0.0005f) {
                     frozenFish = r.fish; frozenBar = r.bar; frozenSince = now

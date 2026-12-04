@@ -13,6 +13,10 @@ object Config {
     const val DUAL_HOLD_RX = 0.75f
     const val DUAL_HOLD_Y = 0.61f
     const val DUAL_RELEASE_WAIT_MS = 1500L   // at round end, wait at most this long for both fingers to lift
+    const val QUICK_CAST_HOLD_MS = 300L  // quick cast: hold this long (a plain tap didn't cast)
+    const val QUICK_CAST_WAIT_MS = 400L  // after the quick-cast hold, before checking the Power bar is gone (stuck touch)
+    const val HOTBAR_BACK = 8            // slot borders (of 9) that look like borders = hotbar showing = minigame over
+    const val CAST_SETTLE_MS = 250L      // after the hotbar is back, before casting again
     const val AUTOPICK_MISSES = 2        // unmatched rod names in a row (same slot) before falling back to Default
     const val FISH_NEAR = 0.03f          // several fish candidates: keep the one this close to the last fish (fraction of width)
     const val FISH_RIM_MAX_WIDTH = 0.008f // fishRim: a fish line is at most this wide (fraction of width)
