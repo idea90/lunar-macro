@@ -1,0 +1,7 @@
+<?xml version="1.0" encoding="utf-8"?>
+<!-- Line icon (24 grid, 2 px round strokes). Drawn for Lunar Macro; tinted in code (Ui.icon). -->
+<vector xmlns:android="http://schemas.android.com/apk/res/android" android:width="24dp" android:height="24dp" android:viewportWidth="24" android:viewportHeight="24">
+    <path android:fillColor="#00000000" android:strokeColor="#FFFFFFFF" android:strokeWidth="2" android:strokeLineCap="round" android:strokeLineJoin="round" android:pathData="M9,11V6a1.5,1.5 0 0,1 3,0v5"/>
+    <path android:fillColor="#00000000" android:strokeColor="#FFFFFFFF" android:strokeWidth="2" android:strokeLineCap="round" android:strokeLineJoin="round" android:pathData="M12,10.5V9.5a1.5,1.5 0 0,1 3,0v2a1.5,1.5 0 0,1 3,0V16a6,6 0 0,1 -6,6h-1a6,6 0 0,1 -5,-2.7L4.2,15.5a1.6,1.6 0 0,1 2.6,-1.9L9,16"/>
+    <path android:fillColor="#00000000" android:strokeColor="#FFFFFFFF" android:strokeWidth="2" android:strokeLineCap="round" android:strokeLineJoin="round" android:pathData="M5.5,6.5A5,5 0 0,1 15.5,5"/>
+</vector>

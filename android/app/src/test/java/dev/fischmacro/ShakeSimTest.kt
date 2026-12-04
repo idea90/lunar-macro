@@ -18,7 +18,8 @@ class ShakeSimTest {
     private val out = File(root, "tune/shake_sim").apply { mkdirs() }
 
     // Raw RGB copies (made with Pillow, see tune/shake_sim/README) - the Android test classpath has no ImageIO.
-    private val BACKGROUNDS = File(root, "tune/shake_sim/bg").listFiles { f -> f.name.endsWith(".rgb") }!!.sorted().map { it.path }
+    // Local-only data (not in git): the test just skips when it isn't there (fresh clone).
+    private val BACKGROUNDS = (File(root, "tune/shake_sim/bg").listFiles { f -> f.name.endsWith(".rgb") } ?: emptyArray()).sorted().map { it.path }
 
     class Img(override val w: Int, override val h: Int, val px: IntArray) : Pixels {
         override fun pixel(x: Int, y: Int): Int = px[y * w + x] and 0xFFFFFF
@@ -91,6 +92,7 @@ class ShakeSimTest {
 
     @Test
     fun simulate() {
+        if (BACKGROUNDS.isEmpty()) { println("ShakeSimTest: no backgrounds in tune/shake_sim/bg, skipped"); return }
         val det = ShakeDetector()
         val report = StringBuilder()
         var wordNs = 0L; var wordRuns = 0; var wordMax = 0L

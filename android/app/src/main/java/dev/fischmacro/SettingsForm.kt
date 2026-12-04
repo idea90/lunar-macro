@@ -66,12 +66,15 @@ object SettingsForm {
         lateinit var countLabel: TextView
 
         val root: View
+        /** The config whose values the inputs show; Save/Reset go to this one. */
+        var formConfig: String = Settings.DEFAULT_CONFIG
 
         init {
             Settings.load(ctx)
+            formConfig = active()
             root = LinearLayout(ctx).apply {
                 orientation = LinearLayout.VERTICAL
-                background = ui.rounded(BG, 22f)
+                background = ui.page(22f)
                 clipToOutline = true
                 addView(header())
                 tabs = ui.segmented(listOf("Configs", "Basics", "Advanced"), fill = true) { selectPage(it) }
@@ -105,9 +108,9 @@ object SettingsForm {
             }, LinearLayout.LayoutParams(0, WRAP, 1f))
             // In-game panel only: hide the floating buttons.
             TapService.instance?.takeIf { onClose != null && it.overlayShowing }?.let { svc ->
-                addView(ui.iconButton("◑") { svc.setOverlayVisible(false) }, iconParams())
+                addView(ui.iconButton(R.drawable.ic_eye_off) { svc.setOverlayVisible(false) }, iconParams())
             }
-            if (onClose != null) addView(ui.iconButton("✕") { onClose.invoke() }, iconParams())
+            if (onClose != null) addView(ui.iconButton(R.drawable.ic_close) { onClose.invoke() }, iconParams())
         }
 
         fun iconParams() = LinearLayout.LayoutParams(px(36f), px(36f)).apply { marginStart = px(8f) }
@@ -125,14 +128,16 @@ object SettingsForm {
                 dirtyLabel = ui.text("", 12.5f, SUB).apply { maxLines = 1; ellipsize = TextUtils.TruncateAt.END }
                 addView(dirtyLabel, LinearLayout.LayoutParams(0, WRAP, 1f))
                 addView(ui.button("Reset", Ui.Style.GHOST) {
-                    Settings.resetToDefaults(ctx)
+                    val name = formConfig
+                    Settings.resetToDefaults(ctx, name)
                     reloadInputs()
-                    toast("\"${active()}\" reset to its default values")
+                    toast("\"$name\" reset to its default values")
                 })
                 saveBtn = ui.button("Save", Ui.Style.FILLED) {
-                    val err = Settings.save(ctx, currentValues())
+                    val name = formConfig
+                    val err = Settings.save(ctx, currentValues(), name)
                     if (err == null) resetBaseline()
-                    toast(err ?: "Saved to \"${active()}\" - applies on the next cast")
+                    toast(err ?: "Saved to \"$name\" - applies on the next cast")
                 }
                 addView(saveBtn, LinearLayout.LayoutParams(px(104f), WRAP).apply { marginStart = px(6f) })
             })
@@ -206,7 +211,7 @@ object SettingsForm {
         /** Card whose header row shows title, summary and count; tap to unfold its settings. */
         fun expandable(title: String, about: String, count: Int, fill: (LinearLayout) -> Unit) = ui.card().apply {
             val body = LinearLayout(ctx).apply { orientation = LinearLayout.VERTICAL; visibility = View.GONE }
-            val chevron = ui.text("›", 22f, MUTED)
+            val chevron = ui.icon(R.drawable.ic_chevron_right, MUTED, 18f)
             val line = View(ctx).apply { setBackgroundColor(LINE); visibility = View.GONE }
             addView(LinearLayout(ctx).apply {
                 orientation = LinearLayout.HORIZONTAL
@@ -314,11 +319,21 @@ object SettingsForm {
             setPadding(px(14f), px(10f), px(10f), px(10f))
             background = ui.pressable(Color.TRANSPARENT, 16f)
             setOnClickListener { if (!isActive) switchTo(name) }
-            // avatar with the first letter
-            addView(ui.text(name.take(1).uppercase(), 15f, if (isActive) Ui.ON_ACCENT else TEXT, MEDIUM).apply {
+            // The rod's picture (res/drawable-nodpi/rod_<config name>.webp, from the item images in art/rods/);
+            // configs without one (custom ones, Tryhard) get their first letter.
+            val preview = ctx.resources.getIdentifier("rod_" + name.lowercase().replace(Regex("[^a-z0-9]+"), "_").trim('_'),
+                "drawable", ctx.packageName)
+            if (preview != 0) addView(android.widget.ImageView(ctx).apply {
+                setImageResource(preview)
+                scaleType = android.widget.ImageView.ScaleType.FIT_CENTER
+                setPadding(px(3f), px(3f), px(3f), px(3f))
+                // active = silver outline around the tile
+                background = ui.rounded(FIELD, 13f, if (isActive) ACCENT else null).apply { if (isActive) setStroke(px(2f), ACCENT) }
+            }, LinearLayout.LayoutParams(px(46f), px(46f)).apply { marginEnd = px(12f) })
+            else addView(ui.text(name.take(1).uppercase(), 15f, if (isActive) Ui.ON_ACCENT else TEXT, MEDIUM).apply {
                 gravity = Gravity.CENTER
-                background = ui.rounded(if (isActive) ACCENT else FIELD, 18f)
-            }, LinearLayout.LayoutParams(px(36f), px(36f)).apply { marginEnd = px(12f) })
+                background = ui.rounded(if (isActive) ACCENT else FIELD, 13f)
+            }, LinearLayout.LayoutParams(px(46f), px(46f)).apply { marginEnd = px(12f) })
             addView(LinearLayout(ctx).apply {
                 orientation = LinearLayout.VERTICAL
                 addView(ui.text(name, 15f, TEXT, MEDIUM).apply { maxLines = 1; ellipsize = TextUtils.TruncateAt.END })
@@ -332,9 +347,10 @@ object SettingsForm {
             })
             else if (!Settings.isDefaultConfig(name)) {
                 val confirming = pendingDelete == name
-                addView(ui.text(if (confirming) "Delete?" else "✕", if (confirming) 12.5f else 13f,
-                    if (confirming) Color.WHITE else MUTED, MEDIUM).apply {
+                addView(ui.text(if (confirming) "Delete?" else "", 12.5f, Color.WHITE, MEDIUM).apply {
                     gravity = Gravity.CENTER
+                    if (!confirming) setCompoundDrawablesRelative(
+                        ui.tinted(R.drawable.ic_close, MUTED).apply { setBounds(0, 0, px(16f), px(16f)) }, null, null, null)
                     background = if (confirming) ui.pressable(BAD, 14f) else ui.pressable(Color.TRANSPARENT, 14f)
                     setPadding(px(10f), px(6f), px(10f), px(6f))
                     setOnClickListener {
@@ -377,7 +393,7 @@ object SettingsForm {
                 inputType = when (f.kind) {
                     Settings.Kind.DECIMAL -> InputType.TYPE_CLASS_NUMBER or
                         InputType.TYPE_NUMBER_FLAG_DECIMAL or InputType.TYPE_NUMBER_FLAG_SIGNED
-                    Settings.Kind.NUMBER -> InputType.TYPE_CLASS_NUMBER
+                    Settings.Kind.NUMBER -> InputType.TYPE_CLASS_NUMBER or InputType.TYPE_NUMBER_FLAG_SIGNED   // e.g. rhythm timing -50
                     else -> InputType.TYPE_CLASS_TEXT
                 }
             }
@@ -442,6 +458,7 @@ object SettingsForm {
         fun currentValues() = inputs.mapValues { it.value.text.toString() }
 
         fun reloadInputs() {
+            formConfig = active()   // the inputs now show the active config's values
             inputs.forEach { (k, e) -> e.setText(Settings.text(k)) }
             resetBaseline()
         }

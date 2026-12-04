@@ -1,0 +1,12 @@
+  TouchStatesByDisplay:
+    LogicalDisplayId 0:
+      TouchedWindows:
+        0: name='2b3d3d1 dev.fischmacro/dev.fischmacro.GestureLabActivity', targetFlags=FOREGROUND | SPLIT, forwardingWindowToken=0x0, mDeviceStates=
+          DeviceId(-1):[touchingPointers=[Pointer(id=0, UNKNOWN), Pointer(id=1, UNKNOWN)], downTimeInTarget=177365000000, hoveringPointers=[], pilferingPointerIds=<none>]
+        1: name='PointerEventDispatcherOverlay0', targetFlags=SPLIT, forwardingWindowToken=0x0, mDeviceStates=
+          DeviceId(-1):[touchingPointers=[Pointer(id=0, UNKNOWN), Pointer(id=1, UNKNOWN)], downTimeInTarget=177365000000, hoveringPointers=[], pilferingPointerIds=<none>]
+        2: name='[Gesture Monitor] swipe-up', targetFlags=SPLIT, forwardingWindowToken=0x0, mDeviceStates=
+          DeviceId(-1):[touchingPointers=[Pointer(id=0, UNKNOWN), Pointer(id=1, UNKNOWN)], downTimeInTarget=177365000000, hoveringPointers=[], pilferingPointerIds=<none>]
+        3: name='[Gesture Monitor] edge-swipe', targetFlags=SPLIT, forwardingWindowToken=0x0, mDeviceStates=
+          DeviceId(-1):[touchingPointers=[Pointer(id=0, UNKNOWN), Pointer(id=1, UNKNOWN)], downTimeInTarget=177365000000, hoveringPointers=[], pilferingPointerIds=<none>]
+  CursorStatesByDisplay: <no displays touched by cursor>

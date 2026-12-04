@@ -58,7 +58,9 @@ class MacroService : Service() {
         running = false
         instance = null
         TapService.instance?.onMacroStopped()
-        worker?.interrupt()
+        // The worker reads pixels straight from the capture buffer: let it leave its frame before
+        // the reader is closed (reading a closed Image buffer can crash the whole app process).
+        worker?.let { w -> if (w !== Thread.currentThread()) { w.interrupt(); runCatching { w.join(Config.WORKER_STOP_MS) } } }
         display?.release()
         reader?.close()
         projection?.stop()
@@ -131,11 +133,6 @@ class MacroService : Service() {
         return null
     }
 
-    private fun matches(c: Int, target: Int, tol: Int): Boolean =
-        abs((c shr 16 and 0xFF) - (target shr 16 and 0xFF)) <= tol &&
-        abs((c shr 8 and 0xFF) - (target shr 8 and 0xFF)) <= tol &&
-        abs((c and 0xFF) - (target and 0xFF)) <= tol
-
     private val shakeDetector = ShakeDetector()
 
     /** Settings and our overlay areas for the SHAKE ring test, in frame pixels. */
@@ -159,122 +156,6 @@ class MacroService : Service() {
         val hit = shakeDetector.findShakeHidden(f, skip)
         if (hit != null) Log.d(TAG, shakeDetector.lastHidden ?: "hidden SHAKE")
         return hit
-    }
-
-    private class Reel(val fish: Float, val bar: Float, val barWidth: Float)
-
-    /** Fish and bar positions as screen fractions on the reel line; null if the reel isn't showing. */
-    private fun readReel(f: Frame): Reel? {
-        val r = if (Settings.fishByContrast) readReelContrast(f) else readReelRaw(f)
-        // A "bar" as wide as the whole track isn't a reel (seen after catches: something bright
-        // across the reel row, with the "fish" stuck at the track end).
-        return r?.takeIf { it.barWidth < Config.REEL_FULL_TRACK * (Settings.reelXEnd - Settings.reelXStart) }
-    }
-
-    private fun readReelRaw(f: Frame): Reel? {
-        val y = (Settings.reelY * f.h).toInt().coerceIn(0, f.h - 1)
-        val yUp = (y - Settings.fishCheckUp * f.h).toInt().coerceIn(0, f.h - 1)
-        val yDown = (y + Settings.fishCheckDown * f.h).toInt().coerceIn(0, f.h - 1)
-        val x0 = (Settings.reelXStart * f.w).toInt()
-        val x1 = (Settings.reelXEnd * f.w).toInt().coerceAtMost(f.w - 1)
-        val fishColors = Settings.fishColors
-        val barBright = Settings.barBrightness
-        val barRed = Settings.barRedness
-        val byEdges = Settings.barByEdges
-        val edgeColors = Settings.barEdgeColor
-        var edgeMin = Int.MAX_VALUE; var edgeMax = -1; var edgeN = 0
-        var fishSum = 0L; var fishN = 0; var barSum = 0L; var barN = 0
-        val runGap = (Config.REEL_RUN_GAP * f.w).toInt()
-        var runStart = -1; var runLast = -1; var runN = 0
-        var bestLen = 0; var bestStart = 0; var bestEnd = 0; var bestN = 0; var lumSum = 0L
-        for (x in x0..x1) {
-            val c = f.pixel(x, y)
-            // The fish line is tall: the pixel here, above and below must each match one of the
-            // fish colours (not necessarily the same one - e.g. Pinion Aria's line is a gradient).
-            fun isFish(px: Int) = fishColors.any { (col, tol) -> matches(px, col, tol) }
-            if (isFish(c) && isFish(f.pixel(x, yUp)) && isFish(f.pixel(x, yDown))) {
-                fishSum += x; fishN++
-            } else if (byEdges) {
-                if (edgeColors.any { (col, tol) -> matches(c, col, tol) }) {
-                    if (x < edgeMin) edgeMin = x
-                    if (x > edgeMax) edgeMax = x
-                    edgeN++
-                }
-            } else if (isBar(c, barBright, barRed)) {
-                barSum += x; barN++
-                // Longest run of bar pixels (gaps up to RUN_GAP for the fish line and the arrows).
-                if (runStart < 0 || x - runLast > runGap) { runStart = x; runN = 0 }
-                runLast = x; runN++
-                if (runLast - runStart > bestLen) { bestLen = runLast - runStart; bestStart = runStart; bestEnd = runLast; bestN = runN }
-                lumSum += (c shr 16 and 0xFF) + (c shr 8 and 0xFF) + (c and 0xFF)
-            }
-        }
-        if (byEdges) {
-            // Bar = between its two glowing edges (works even when the bar's inside goes dark).
-            if (fishN == 0 || edgeN < 4 || edgeMax - edgeMin < Config.BAR_MIN_WIDTH * f.w) return null
-            return Reel(fishSum.toFloat() / fishN / f.w, (edgeMin + edgeMax) / 2f / f.w,
-                (edgeMax - edgeMin).toFloat() / f.w)
-        }
-        if (fishN == 0 || barN < Config.BAR_MIN_WIDTH * f.w) return null
-        // The real bar is ONE solid light run with the dark track around it. Scattered bright
-        // pixels (text like "Touch To Open", hotbar names, scenery) are not a reel.
-        if (bestLen < Config.BAR_MIN_WIDTH * f.w) return null
-        if (bestN.toFloat() / (bestLen + 1) < Config.REEL_BAR_FILL) return null
-        val barLum = lumSum.toFloat() / barN
-        var rest = 0; var restDark = 0
-        for (x in x0..x1) {
-            if (x in bestStart..bestEnd) continue
-            rest++
-            val c = f.pixel(x, y)
-            if ((c shr 16 and 0xFF) + (c shr 8 and 0xFF) + (c and 0xFF) < Config.REEL_TRACK_DARK * barLum) restDark++
-        }
-        if (rest > 0 && restDark.toFloat() / rest < Config.REEL_TRACK_DARK_SHARE) return null
-        return Reel(fishSum.toFloat() / fishN / f.w, (bestStart + bestEnd) / 2f / f.w, (bestEnd - bestStart).toFloat() / f.w)
-    }
-
-    /**
-     * Stellarwave-style reel bar: the bar is found by its edge colour, and the fish is a see-through
-     * marker, so it's found as the spot that breaks the bar's smooth colour gradient (largest cluster).
-     * Only counts when the track's two end arrows are visible, so HUD rows can't be mistaken for it.
-     */
-    private fun readReelContrast(f: Frame): Reel? {
-        val y = (Settings.reelY * f.h).toInt().coerceIn(0, f.h - 1)
-        val x0 = (Settings.reelXStart * f.w).toInt()
-        val x1 = (Settings.reelXEnd * f.w).toInt().coerceAtMost(f.w - 1)
-        val search = (Config.TRACK_MARKER_SEARCH * f.w).toInt()
-        fun marker(from: Int, to: Int) = (from.coerceIn(0, f.w - 1)..to.coerceIn(0, f.w - 1))
-            .any { matches(f.pixel(it, y), Config.TRACK_MARKER, Config.TRACK_MARKER_TOL) }
-        if (!marker(x0 - search, x0) || !marker(x1, x1 + search)) return null
-
-        val edgeColors = Settings.barEdgeColor
-        var edgeMin = Int.MAX_VALUE; var edgeMax = -1; var edgeN = 0
-        for (x in x0..x1) if (edgeColors.any { (col, tol) -> matches(f.pixel(x, y), col, tol) }) {
-            if (x < edgeMin) edgeMin = x
-            if (x > edgeMax) edgeMax = x
-            edgeN++
-        }
-        if (edgeN < 4 || edgeMax - edgeMin < Config.BAR_MIN_WIDTH * f.w) return null
-
-        val off = (0.0083f * f.w).toInt()      // compare with the colour ~20px either side
-        val margin = (0.0165f * f.w).toInt()   // ignore the bar's own borders and the track ends
-        val gap = (0.0083f * f.w).toInt()
-        val minD = Settings.fishContrast
-        fun ch(c: Int, s: Int) = c shr s and 0xFF
-        var bestStart = -1; var bestEnd = -1; var bestN = 0
-        var curStart = -1; var curEnd = -1; var curN = 0
-        for (x in (x0 + margin) until (x1 - margin)) {
-            if (abs(x - edgeMin) < margin || abs(x - edgeMax) < margin) continue
-            val c = f.pixel(x, y); val l = f.pixel(x - off, y); val r = f.pixel(x + off, y)
-            var d = 0
-            for (s in intArrayOf(16, 8, 0)) d += abs(ch(c, s) - (ch(l, s) + ch(r, s)) / 2)
-            if (d < minD) continue
-            if (curN > 0 && x - curEnd <= gap) { curEnd = x; curN++ }
-            else { curStart = x; curEnd = x; curN = 1 }
-            if (curN > bestN) { bestN = curN; bestStart = curStart; bestEnd = curEnd }
-        }
-        if (bestN < 6) return null
-        return Reel((bestStart + bestEnd) / 2f / f.w, (edgeMin + edgeMax) / 2f / f.w,
-            (edgeMax - edgeMin).toFloat() / f.w)
     }
 
     /**
@@ -302,12 +183,6 @@ class MacroService : Service() {
             y -= 3
         }
         return null
-    }
-
-    /** Bright bars (white, blue...) by brightness; red bars (Tryhard) by how red they are. */
-    private fun isBar(c: Int, minBright: Int, minRed: Int): Boolean {
-        val r = c shr 16 and 0xFF; val g = c shr 8 and 0xFF; val b = c and 0xFF
-        return r + g + b >= minBright || (minRed > 0 && r - (g + b) / 2 >= minRed)
     }
 
     // ------------------------------------------------------------------ macro loop
@@ -338,8 +213,14 @@ class MacroService : Service() {
                     Game.REEL -> reel()
                     Game.RHYTHM -> rhythm()
                     Game.CLOCK -> clock()
+                    Game.DUAL -> dual()
                     Game.ZODIAC -> if (zodiac() && running && !paused) reel()
-                    Game.NONE -> {}
+                    Game.NONE -> {
+                        // The expected minigame never came: maybe the rod was swapped in the same slot
+                        // and this is the wrong config. Read the rod name again next round.
+                        roundsSinceRodCheck = Config.ROD_CHECK_EVERY
+                        if (running && !paused && !shakeSeenThisRound && !ensureTouchWorks("nothing happened all round")) break
+                    }
                 }
             }
         } catch (_: InterruptedException) {
@@ -371,6 +252,9 @@ class MacroService : Service() {
         Log.d(TAG, "resumed -> screen capture on")
     }
 
+    /** A SHAKE was found in the current round (else, if no minigame came either, check touch works). */
+    @Volatile private var shakeSeenThisRound = false
+
     /** Rounds since the rod name was last read; starts high so the first round checks. */
     private var roundsSinceRodCheck = Int.MAX_VALUE / 2
     /** The selected hotbar slot when the rod name was last read. */
@@ -399,11 +283,17 @@ class MacroService : Service() {
             val x = ((Config.HOTBAR_X0 + (i - 1) * Config.HOTBAR_PITCH + Config.HOTBAR_BORDER_INSET) * f.w).toInt()
             return f.pixel(x.coerceIn(0, f.w - 1), (Config.HOTBAR_BORDER_Y * f.h).toInt().coerceIn(0, f.h - 1))
         }
-        fun white(c: Int) = minOf(c shr 16 and 0xFF, c shr 8 and 0xFF, c and 0xFF) >= 180
-        fun slotLike(c: Int) = white(c) || matches(c, 0x1E1E1E, 4) || matches(c, 0xB5B671, 6)
+        // Unselected slots usually have a (30,30,30) border, favourites (181,182,113). The SELECTED slot's
+        // border is bright: white for most rods, coloured for some (Castbound: pink 255,147,177).
+        fun unselected(c: Int) = matches(c, 0x1E1E1E, 4) || matches(c, 0xB5B671, 6)
+        fun brightBorder(c: Int) = maxOf(c shr 16 and 0xFF, c shr 8 and 0xFF, c and 0xFF) >= 200 &&
+            (c shr 16 and 0xFF) + (c shr 8 and 0xFF) + (c and 0xFF) >= 450
         // Hotbar showing = nearly all slot borders look like slot borders.
-        if ((1..9).count { slotLike(border(it)) } < 7) return Slot.HOTBAR_HIDDEN
-        return if (white(border(n))) Slot.SELECTED else Slot.NOT_SELECTED
+        if ((1..9).count { unselected(border(it)) || brightBorder(border(it)) } < 7) return Slot.HOTBAR_HIDDEN
+        // Selected = a bright border that isn't the favourite colour. (Not "anything but grey": some
+        // rods' slots have coloured borders while unselected, e.g. dark teal.)
+        val b = border(n)
+        return if (brightBorder(b) && !matches(b, 0xB5B671, 6)) Slot.SELECTED else Slot.NOT_SELECTED
     }
 
     /** Selects the rod's hotbar slot if the rod isn't already in hand (tapping a selected slot would unequip it). */
@@ -468,17 +358,35 @@ class MacroService : Service() {
         // The cast's Power bar must be gone now. If it's still up, the game never got the finger lift:
         // Android's touch state is stuck. Try one quick tap to release it; if that fails, stop and say so.
         if (withFrame { powerBarShowing(it) }?.getOrNull() == true) {
-            Log.d(TAG, "cast: Power bar still showing - touch looks stuck, trying to release")
+            Log.d(TAG, "cast: Power bar still showing - touch looks stuck")
+            if (!ensureTouchWorks("cast never released")) return
             tapper().tap(Settings.castX, Settings.castY)
             Thread.sleep(800)
-            if (withFrame { powerBarShowing(it) }?.getOrNull() == true) {
-                Log.d(TAG, "cast: touch is stuck - stopping")
-                status("Touch stuck - restart phone")
-                TapService.instance?.toast("Lunar Macro: phone touch is stuck (cast never released). Restart the phone, then start again.")
-                running = false
-                stopSelf()
-            }
+            if (withFrame { powerBarShowing(it) }?.getOrNull() == true) touchStuckStop("cast never released")
         }
+    }
+
+    /**
+     * Checks that injected touches still arrive; if not, repairs stuck fingers (no phone restart
+     * needed) and checks again. Returns false (and stops the macro) if it can't be repaired.
+     */
+    private fun ensureTouchWorks(why: String): Boolean {
+        val t = TapService.instance ?: return true
+        val ok = t.touchWorks() ?: return true          // overlay hidden: can't tell
+        if (ok) return true
+        Log.d(TAG, "touch check failed ($why): repairing stuck fingers")
+        status("Fixing stuck touch")
+        if (t.repairStuckTouches()) { Log.d(TAG, "stuck touch repaired"); return true }
+        touchStuckStop(why)
+        return false
+    }
+
+    private fun touchStuckStop(why: String) {
+        Log.d(TAG, "touch is stuck ($why) - stopping")
+        status("Touch stuck - restart phone")
+        TapService.instance?.toast("Lunar Macro: phone touch is stuck ($why) and couldn't be repaired. Restart the phone, then start again.")
+        running = false
+        stopSelf()
     }
 
     /** The cast "Power" bar (bright blue-violet fill across the screen centre) is on screen. */
@@ -495,7 +403,7 @@ class MacroService : Service() {
         return n * 100 >= total * 40
     }
 
-    private enum class Game { NONE, REEL, RHYTHM, ZODIAC, CLOCK }
+    private enum class Game { NONE, REEL, RHYTHM, ZODIAC, CLOCK, DUAL }
 
     /** Waits/shakes until a minigame appears. Returns which one (NONE = gave up). */
     private fun shakeUntilReel(): Game {
@@ -503,17 +411,22 @@ class MacroService : Service() {
         var deadline = System.currentTimeMillis() + Settings.biteTimeoutMs
         var lastShake: Pair<Float, Float>? = null; var lastShakeAt = 0L
         val shakeStart = System.currentTimeMillis()
+        shakeSeenThisRound = false
         status("Waiting")
-        while (running && !paused && System.currentTimeMillis() < deadline) {
+        // Each SHAKE tap extends [deadline]; this cap never moves, so a SHAKE look-alike that keeps
+        // getting tapped can't hold the macro here forever (it recasts instead).
+        val hardEnd = shakeStart + Settings.biteTimeoutMs * Config.SHAKE_PHASE_MAX_FACTOR
+        while (running && !paused && System.currentTimeMillis() < minOf(deadline, hardEnd)) {
             val t0 = System.nanoTime()
             // Only look for the minigame the active profile says this rod uses.
-            val wanted = when (mode) { "rhythm" -> Game.RHYTHM; "zodiac" -> Game.ZODIAC; "clock" -> Game.CLOCK; else -> Game.REEL }
+            val wanted = when (mode) { "rhythm" -> Game.RHYTHM; "zodiac" -> Game.ZODIAC; "clock" -> Game.CLOCK; "dual" -> Game.DUAL; else -> Game.REEL }
             val (game, shake) = withFrame { f ->
                 val up = when (wanted) {
                     Game.RHYTHM -> rhythmShowing(f)
                     Game.CLOCK -> clockRead(f) != null
+                    Game.DUAL -> Settings.dualTracks.let { t -> t.size == 4 && ReelReader.read(f, t[0], t[1]) != null && ReelReader.read(f, t[2], t[3]) != null }
                     Game.ZODIAC -> zodiacStars(f) >= 0
-                    else -> readReel(f) != null
+                    else -> ReelReader.read(f) != null
                 }
                 // The button we just tapped fades out for a moment: don't tap it again.
                 val skip = lastShake.takeIf { System.currentTimeMillis() - lastShakeAt < Config.SHAKE_SAME_SPOT_MS }
@@ -529,12 +442,16 @@ class MacroService : Service() {
                 Log.d(TAG, "shake at $x,$y (found in ${ms}ms)")
                 status("Shaking")
                 tapper().tap(x, y)
-                lastShake = x to y; lastShakeAt = System.currentTimeMillis()
+                lastShake = x to y; lastShakeAt = System.currentTimeMillis(); shakeSeenThisRound = true
                 deadline = System.currentTimeMillis() + Settings.biteTimeoutMs  // still shaking, keep going
                 Thread.sleep(Settings.shakeTapPauseMs)
             }
         }
-        Log.d(TAG, if (paused) "paused" else "shake timed out, recasting")
+        Log.d(TAG, when {
+            paused -> "paused"
+            System.currentTimeMillis() >= hardEnd -> "shake phase too long (SHAKE look-alike?), recasting"
+            else -> "shake timed out, recasting"
+        })
         return Game.NONE
     }
 
@@ -607,7 +524,8 @@ class MacroService : Service() {
         runCatching {
             val p = java.util.Properties().apply { zodiacEmptyFile().inputStream().use { load(it) } }
             val (w, h) = Screen.landscapeSize(this)
-            if (p.getProperty("size") == "${w}x$h")
+            // Energies were measured at specific slot x positions: recalibrating them invalidates the data.
+            if (p.getProperty("size") == "${w}x$h" && p.getProperty("slots") == zodiacSlotsKey())
                 p.stringPropertyNames().filter { it.startsWith("slot") }
                     .forEach { k -> p.getProperty(k).toIntOrNull()?.let { out[k.removePrefix("slot").toInt()] = it } }
         }
@@ -615,10 +533,13 @@ class MacroService : Service() {
         return out
     }
 
+    private fun zodiacSlotsKey() = Settings.zodiacSlotsX.joinToString(",") { "%.4f".format(java.util.Locale.ROOT, it) }
+
     private fun saveZodiacEmpty() = runCatching {
         val (w, h) = Screen.landscapeSize(this)
         val p = java.util.Properties()
         p.setProperty("size", "${w}x$h")
+        p.setProperty("slots", zodiacSlotsKey())
         zodiacEmptyRef.forEach { (i, v) -> p.setProperty("slot$i", v.toString()) }
         zodiacEmptyFile().outputStream().use { p.store(it, "Stellarwave: edge energy of each empty sign slot") }
     }
@@ -677,7 +598,7 @@ class MacroService : Service() {
             if (r == null) {
                 // Puzzle gone and Stellarwave's reel bar is up (it timed out): play the bar.
                 // Held for 300ms: the ♪ crossing the star row can hide the puzzle for a moment.
-                if (Settings.fishByContrast && withFrame { readReel(it) != null }?.getOrNull() == true) {
+                if (Settings.fishByContrast && withFrame { ReelReader.read(it) != null }?.getOrNull() == true) {
                     if (reelSince == 0L) reelSince = now
                     else if (now - reelSince >= 300) { Log.d(TAG, "zodiac -> reel bar"); saveZodiacEmpty(); return true }
                 } else reelSince = 0L
@@ -830,6 +751,7 @@ class MacroService : Service() {
             // Targets: runs of steps that are rarely black. Small runs at the very ends are just where
             // the hand turns around (Resistant) - skipped unless "any mark"; big zones always count.
             val targets = ArrayList<Pair<Int, Int>>()
+            val endMarks = ArrayList<Pair<Int, Int>>()
             val zone = BooleanArray(91)
             var st = -1
             for (k in 0..91) {
@@ -847,13 +769,24 @@ class MacroService : Service() {
                     val use = when (mode) {
                         "resistant" -> !big && !atEnd
                         "quickening" -> big
+                        // Fortuitous (video 2026-12-03): one big light zone from the right end to the top
+                        // (0-95 deg); aimed 8 deg inside its top edge as the hand comes in, like Quickening.
+                        "fortuitous" -> big
+                        // Prismatic (video 2026-12-03, 4 rounds): ONLY the two end marks are light (~0-15 and
+                        // ~165-180 deg); aimed at their centres as the hand comes to the end.
+                        "prismatic" -> atEnd
                         "strengthening" -> !atEnd
                         else -> big || !atEnd
                     }
                     if (hi - lo >= 4 && use) targets += lo to hi
+                    if (hi - lo >= 4 && atEnd) endMarks += lo to hi
                     st = -1
                 }
             }
+            // Serenity / unknown modes: if the dial has no marks but the two end ones (like Prismatic - a
+            // friend says Serenity is a faster Prismatic; not seen), tap those. The hand speed is measured
+            // each frame, so a faster hand is timed right too.
+            if (mode !in KNOWN_LULLABY_MODES && targets.isEmpty()) targets += endMarks
             // Hand: a bright patch where the ring is normally black. Only trusted when the whole hand
             // shows (a few steps wide, not touching a mark/zone).
             val handSteps = (0..90).filter { blackFrac[it] > 0.6f && !v.black[it] && v.bright[it] }
@@ -869,6 +802,11 @@ class MacroService : Service() {
                     for ((ht, ha) in hist) { val dt = (ht - now) - mt; num += dt * (ha - ma); den += dt * dt }
                     if (den > 0.0) { goodT = now; goodA = a; goodV = (num / den).toFloat() }
                 }
+            }
+            // A dark scene can look like the dial's black ring: if no hand has been seen for a while
+            // (or the round runs absurdly long), this isn't the minigame - stop.
+            if (now - maxOf(start + 600, goodT) > Config.CLOCK_NO_HAND_MS || now - start > Config.CLOCK_MAX_MS) {
+                Log.d(TAG, "clock: no hand seen / too long, stopping"); break
             }
             if (goodT == 0L || now - goodT > 200) continue
             val vel = goodV
@@ -892,6 +830,8 @@ class MacroService : Service() {
         Log.d(TAG, "clock done")
         afterCatch()
     }
+
+    private val KNOWN_LULLABY_MODES = setOf("resistant", "quickening", "strengthening", "fortuitous", "prismatic")
 
     // ------------------------------------------------------------------ rhythm minigame
 
@@ -931,10 +871,18 @@ class MacroService : Service() {
         val y = Settings.rhythmY
         val tracker = RhythmTracker(lanes, y, Config.RHYTHM_RING_COLORS, Settings.rhythmOffsetMs)
         var lastSeen = System.currentTimeMillis()
+        // Lanes due but not tapped yet. Gestures can't overlap (stuck-pointer safety), so instead of
+        // blocking while one is in progress, keep reading frames and send everything due in ONE
+        // multi-finger tap as soon as the previous gesture is done. Lanes due within
+        // RHYTHM_MERGE_NS go along too, so a chord isn't split by a few ms of detection jitter.
+        val pending = LinkedHashSet<Int>()
         fun tap(due: List<Int>) {
-            if (due.isEmpty()) return
-            t.tapMany(due.map { lanes[it] to y }, Config.RHYTHM_TAP_MS)
-            if (Config.REEL_DEBUG_LOG) Log.d(REEL_TAG, "rhythm tap lanes=${due.joinToString(",")} (${tracker.lastInfo})")
+            pending += due
+            if (pending.isEmpty() || t.gestureBusy) return
+            pending += tracker.dueNow(System.nanoTime() + Config.RHYTHM_MERGE_NS)
+            val lanesNow = pending.toList(); pending.clear()
+            t.tapMany(lanesNow.map { lanes[it] to y }, Config.RHYTHM_TAP_MS)
+            if (Config.REEL_DEBUG_LOG) Log.d(REEL_TAG, "rhythm tap lanes=${lanesNow.joinToString(",")} (${tracker.lastInfo})")
         }
         while (running && !paused) {
             val showing = withFrame { f -> if (rhythmShowing(f)) { tap(tracker.update(f, System.nanoTime())); true } else false }
@@ -984,10 +932,18 @@ class MacroService : Service() {
         var prevBar = Float.NaN; var prevT = 0L; var vel = 0f
         val pulse = if (Settings.reelPulse) PulseReel(accelHold, accelRelease, latency, Settings.pulseKp, Settings.pulseKd,
             Settings.pulseMinMs, Settings.reelXStart, Settings.reelXEnd) else null
+        // barTracking=smart: follow the bar with BarTracker (not for Stellarwave's see-through fish).
+        val tracker = if (Settings.smartBar && !Settings.fishByContrast)
+            BarTracker(Settings.reelXStart, Settings.reelXEnd, accelHold, accelRelease, latency) else null
+        var lastHold = false
+        var rec: ReelRecorder? = null; var recTried = false
         try {
             while (running && !paused) {
                 val (r0, noteX) = withFrame { f ->
-                    val reel = readReel(f)
+                    val frameNs = System.nanoTime()
+                    if (!recTried) { recTried = true; rec = ReelRecorder.startIfOn(this, f.w, f.h) }
+                    rec?.frame(f, frameNs, lastHold)
+                    val reel = if (tracker != null) tracker.update(f, frameNs, lastHold) else ReelReader.read(f)
                     reel to (if (chaseNotes && reel != null) findNote(f, reel.fish, noteColors) else null)
                 }?.getOrNull() ?: break
                 val now = System.nanoTime()
@@ -1022,26 +978,86 @@ class MacroService : Service() {
                 prevBar = barX; prevT = now
 
                 val e = fishX - (barX + Settings.bias)   // + = fish is to the right
-                val bangHold = if (e > 0) {
-                    // Chase right, but let go early if we'd overshoot while braking (releasing).
-                    val stop = if (vel > 0) vel * vel / (2 * accelRelease) + vel * latency else 0f
-                    e > stop
-                } else {
-                    // Fish is left: let go, but hold early to brake if we're sliding left too fast.
-                    val stop = if (vel < 0) vel * vel / (2 * accelHold) - vel * latency else 0f
-                    -e <= stop
-                }
+                val bangHold = bangHold(e, vel, accelHold, accelRelease, latency)
                 val hold = if (pulse != null) pulse.step(now, barX, vel, fishX - Settings.bias, r.barWidth, bangHold) else bangHold
                 t.setHolding(hold, Settings.holdX, Settings.holdY)
+                lastHold = hold
                 if (Config.REEL_DEBUG_LOG) Log.d(REEL_TAG,
                     "fish=%.3f note=%s bar=%.3f w=%.3f vel=%.3f e=%.3f hold=%b%s".format(
                         r.fish, noteX?.let { "%.3f@%.2f".format(it.first, it.second) } ?: "-", barX, r.barWidth, vel, e, hold,
-                        pulse?.let { " mode=${if (it.hover) "hover" else "chase"} duty=%.2f".format(it.duty) } ?: ""))
+                        (pulse?.let { " mode=${if (it.hover) "hover" else "chase"} duty=%.2f".format(it.duty) } ?: "") +
+                        (tracker?.let { " " + it.info } ?: "")))
             }
         } finally {
             t.setHolding(false, Settings.holdX, Settings.holdY)
+            rec?.close()
         }
         Log.d(TAG, "reel done")
+        afterCatch()
+    }
+
+    /**
+     * Brake-early hold decision (the "Hold & release" rule), also the fallback inside PulseReel.
+     * Fish right: chase, but let go early if releasing couldn't stop the bar before overshooting.
+     * Fish left: let go, but hold early to brake if the bar is sliding left too fast.
+     */
+    private fun bangHold(e: Float, vel: Float, accelHold: Float, accelRelease: Float, latency: Float): Boolean =
+        if (e > 0) e > (if (vel > 0) vel * vel / (2 * accelRelease) + vel * latency else 0f)
+        else -e <= (if (vel < 0) vel * vel / (2 * accelHold) - vel * latency else 0f)
+
+    /**
+     * Two-bar minigame (Bellona's Waraxe): two reel bars side by side, each pushed right while ITS half
+     * of the screen is pressed (recording + touch log, 2026-12-02, tune/waraxe/). Each bar gets its own
+     * steady-pulse controller; the two fingers go through TwoFingerHold, which never cancels a gesture
+     * with 2 fingers down (the stuck-touch cause). Touch is checked after every round.
+     */
+    private fun dual() {
+        Settings.load(this)
+        Log.d(TAG, "two bars (profile: ${Settings.activeProfile(this) ?: "none"})")
+        status("Two bars")
+        val svc = TapService.instance ?: return
+        val tr = Settings.dualTracks
+        if (tr.size != 4) { Log.d(TAG, "two bars: need 4 track ends, got $tr"); return }
+        val accelHold = Settings.accelHold.coerceAtLeast(0.01f); val accelRelease = Settings.accelRelease.coerceAtLeast(0.01f)
+        val latency = Settings.latency
+        val fingers = TwoFingerHold(svc, Config.DUAL_HOLD_LX to Config.DUAL_HOLD_Y, Config.DUAL_HOLD_RX to Config.DUAL_HOLD_Y)
+        val ranges = listOf(tr[0] to tr[1], tr[2] to tr[3])
+        val pulses = ranges.map { (a, b) -> PulseReel(accelHold, accelRelease, latency, Settings.pulseKp, Settings.pulseKd, Settings.pulseMinMs, a, b) }
+        val prevBar = FloatArray(2) { Float.NaN }; val prevT = LongArray(2); val vel = FloatArray(2)
+        val hold = BooleanArray(2)
+        var lastSeen = System.nanoTime()
+        try {
+            while (running && !paused) {
+                val reels = withFrame { f -> ranges.map { (a, b) -> ReelReader.read(f, a, b) } }?.getOrNull() ?: break
+                val now = System.nanoTime()
+                if (reels.all { it == null }) {
+                    if ((now - lastSeen) / 1_000_000 > Settings.lostMs) break
+                    continue
+                }
+                lastSeen = now
+                for (i in 0..1) {
+                    val r = reels[i]
+                    if (r == null) { hold[i] = false; prevBar[i] = Float.NaN; continue }
+                    if (!prevBar[i].isNaN()) {
+                        val dt = (now - prevT[i]) / 1e9f
+                        if (dt > 0f) vel[i] += Settings.velSmooth * ((r.bar - prevBar[i]) / dt - vel[i])
+                    }
+                    prevBar[i] = r.bar; prevT[i] = now
+                    val e = r.fish - (r.bar + Settings.bias)
+                    val bang = bangHold(e, vel[i], accelHold, accelRelease, latency)
+                    hold[i] = pulses[i].step(now, r.bar, vel[i], r.fish - Settings.bias, r.barWidth, bang)
+                }
+                fingers.set(hold[0], hold[1])
+                if (Config.REEL_DEBUG_LOG) Log.d(REEL_TAG, "dual L=%s R=%s hold=%b,%b".format(
+                    reels[0]?.let { "fish %.3f bar %.3f".format(it.fish, it.bar) } ?: "-",
+                    reels[1]?.let { "fish %.3f bar %.3f".format(it.fish, it.bar) } ?: "-", hold[0], hold[1]))
+            }
+        } finally {
+            // Wait until both fingers are really up before any other gesture (the touch check below).
+            if (!fingers.releaseAndWait(Config.DUAL_RELEASE_WAIT_MS)) Log.d(TAG, "two bars: fingers not confirmed up in time")
+        }
+        Log.d(TAG, "two bars done")
+        if (running && !ensureTouchWorks("after a two-bar round")) return
         afterCatch()
     }
 

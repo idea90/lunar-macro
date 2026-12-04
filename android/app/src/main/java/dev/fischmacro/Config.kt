@@ -5,6 +5,18 @@ package dev.fischmacro
  * (editable in the app's Settings screen).
  */
 object Config {
+    const val SHAKE_PHASE_MAX_FACTOR = 3 // the shake phase never lasts longer than this x "Recast after"
+    const val CLOCK_NO_HAND_MS = 4000L   // Lullaby: no dial hand seen this long = not the minigame
+    const val CLOCK_MAX_MS = 60_000L     // Lullaby: a round never lasts longer than this
+    // Two-bar minigame: where the two fingers hold (the game's hand icons sit at ~25% / 75%, 61% down).
+    const val DUAL_HOLD_LX = 0.25f
+    const val DUAL_HOLD_RX = 0.75f
+    const val DUAL_HOLD_Y = 0.61f
+    const val DUAL_RELEASE_WAIT_MS = 1500L   // at round end, wait at most this long for both fingers to lift
+    const val FISH_RIM_MAX_WIDTH = 0.008f // fishRim: a fish line is at most this wide (fraction of width)
+    const val WORKER_STOP_MS = 1500L
+    const val TOUCH_CHECK_MS = 350L
+    const val REPAIR_MAX_FINGERS = 5     // stuck-touch repair escalates 2..this many fingers      // after the self-test tap, wait this long for the strip to see it     // on stop: wait this long for the macro thread to leave its frame
     const val SHAKE_RADIUS = 0.079f      // ring radius as a fraction of screen HEIGHT (~85px on 1080p)
     const val SHAKE_RADIUS_BAND = 6      // +/- px around the radius to look for the ring
     const val SHAKE_MAX_Y = 0.84f        // ignore rings centred lower than this (hotbar slots start at 0.845)
@@ -29,7 +41,7 @@ object Config {
     const val REEL_RUN_GAP = 0.0066f     // 16 px on 2424
     const val REEL_BAR_FILL = 0.85f
     const val REEL_TRACK_DARK = 0.6f
-    const val REEL_TRACK_DARK_SHARE = 0.7f
+    // REEL_TRACK_DARK_SHARE is now the per-config setting "trackDark" (default 0.7).
     const val REEL_FULL_TRACK = 0.97f    // a "bar" this wide (of the track) is not a reel
     const val REEL_FROZEN_MS = 3000L     // fish and bar exactly still this long = not a live reel
     // SHAKE hidden under the bait text: ring-only search in the text area, after this long with none found.
@@ -55,6 +67,7 @@ object Config {
     val RHYTHM_RING_COLORS = listOf(0x65FAFF, 0x8869FF, 0xFFF9AB, 0xF378C2)
     const val RHYTHM_RING_TOLERANCE = 40
     const val RHYTHM_TAP_MS = 30L
+    const val RHYTHM_MERGE_NS = 15_000_000L  // lanes due within this of a tap are tapped with it (chords)
     const val RHYTHM_WAIT_NS = 25_000_000L   // a rhythm tap due within this: sleep until it instead of waiting for a frame
     // Hotbar (measured on 2424x1080): slot n's left edge = X0 + (n-1) * PITCH (fractions of width).
     const val HOTBAR_X0 = 0.2232f
@@ -71,7 +84,6 @@ object Config {
     const val ZODIAC_STAR_X0 = 0.3630f
     const val ZODIAC_STAR_PITCH = 0.024864f
     const val ZODIAC_STAR_UNLIT = 0x3C2461     // (60,36,97)
-    const val ZODIAC_DONE_WHITE_PX = 150       // a tapped sign turns white (sampled every 2px)
     const val ZODIAC_LOST_MS = 4000L           // puzzle counts as over only after this long unseen
     // Sign-appearance detection (measured on a recording, 2424x1080): edge energy per slot over this band.
     const val ZODIAC_BAND_TOP = 0.8407f
@@ -82,10 +94,6 @@ object Config {
     const val ZODIAC_RETRY_PAUSE_MS = 1000L    // all candidates failed: pause, then one more pass
     const val ZODIAC_STAR_WAIT_MS = 450L       // after a tap, wait this long for the star (a correct tap lights one in ~300ms)
     const val ZODIAC_TRIES_PER_SIGN = 12         // each remaining slot once per pass, never the same one twice
-    const val ZODIAC_WATCH_MS = 1500L          // at the start: watch (no taps) and save frames for analysis
-    const val ZODIAC_WATCH_EVERY_MS = 100L
-    const val ZODIAC_CROP_TOP = 0.68f          // saved crop: from the top sign row...
-    const val ZODIAC_CROP_BOTTOM = 0.93f       // ...to below the bottom sign row
 
     const val REEL_DEBUG_LOG = true      // log every reel frame (tag FischReel) for tuning
 

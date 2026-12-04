@@ -39,6 +39,7 @@ class TapService : AccessibilityService() {
     override fun onServiceConnected() {
         instance = this
         if (!overlayHidden(this)) showOverlay()
+        addTouchProbe()
     }
 
     // ------------------------------------------------------------------ hide / show the floating buttons
@@ -84,8 +85,8 @@ class TapService : AccessibilityService() {
     override fun onDestroy() {
         instance = null
         val wm = getSystemService(WindowManager::class.java)
-        listOfNotNull(overlay, stripView, panel).forEach { runCatching { wm.removeView(it) } }
-        overlay = null; stripView = null; panel = null
+        listOfNotNull(overlay, stripView, panel, probe).forEach { runCatching { wm.removeView(it) } }
+        overlay = null; stripView = null; panel = null; probe = null
         super.onDestroy()
     }
 
@@ -101,6 +102,77 @@ class TapService : AccessibilityService() {
      * "fingers" stuck down system-wide (touch then breaks until a phone restart). So wait instead.
      */
     @Volatile private var busyUntil = 0L
+
+    // ------------------------------------------------------------------ stuck-touch check & repair
+    // Gesture lab (tune/lab/README.md): cancelling a gesture while 2+ of its fingers are down leaves
+    // them stuck system-wide and every later injected touch is swallowed. A normal tap with at least
+    // as many fingers clears it (and isn't delivered anywhere).
+
+    /** A tiny invisible touchable window in the top-left corner, always there (also when the overlay
+     * is hidden), so the macro can check that its taps still arrive. */
+    private var probe: View? = null
+    @Volatile private var probeDownAt = 0L
+    @Volatile private var probeCentre: Pair<Float, Float>? = null
+
+    @SuppressLint("ClickableViewAccessibility")
+    private fun addTouchProbe() {
+        if (probe != null) return
+        val wm = getSystemService(WindowManager::class.java)
+        val size = (8 * resources.displayMetrics.density).toInt().coerceAtLeast(6)
+        val v = View(this).apply {
+            setBackgroundColor(Color.TRANSPARENT)
+            setOnTouchListener { _, e -> if (e.actionMasked == MotionEvent.ACTION_DOWN) probeDownAt = android.os.SystemClock.uptimeMillis(); true }
+        }
+        val lp = WindowManager.LayoutParams(size, size, WindowManager.LayoutParams.TYPE_ACCESSIBILITY_OVERLAY,
+            WindowManager.LayoutParams.FLAG_NOT_FOCUSABLE or WindowManager.LayoutParams.FLAG_LAYOUT_NO_LIMITS,
+            PixelFormat.TRANSLUCENT).apply {
+            gravity = Gravity.TOP or Gravity.START; x = 0; y = 0
+            if (android.os.Build.VERSION.SDK_INT >= 30)
+                layoutInDisplayCutoutMode = WindowManager.LayoutParams.LAYOUT_IN_DISPLAY_CUTOUT_MODE_ALWAYS
+        }
+        runCatching { wm.addView(v, lp); probe = v }
+        v.viewTreeObserver.addOnGlobalLayoutListener {
+            val loc = IntArray(2); v.getLocationOnScreen(loc)
+            probeCentre = (loc[0] + v.width / 2f) to (loc[1] + v.height / 2f)
+        }
+    }
+
+    private fun tapProbe(fingers: Int, ms: Long) {
+        val (x, y) = probeCentre ?: return
+        val b = GestureDescription.Builder()
+        // All fingers within a few px of the probe (top-left corner: nothing of the game's there).
+        for (i in 0 until fingers) b.addStroke(GestureDescription.StrokeDescription(
+            Path().apply { moveTo(x + (i % 3) * 3f, y + (i / 3) * 3f) }, 0, ms))
+        dispatchShort(b.build(), ms)
+    }
+
+    /** Does an injected tap still arrive? Null if the probe isn't ready. Call off the main thread. */
+    fun touchWorks(): Boolean? {
+        probeCentre ?: return null
+        val t0 = android.os.SystemClock.uptimeMillis()
+        tapProbe(1, 40)
+        Thread.sleep(Config.TOUCH_CHECK_MS)
+        return probeDownAt >= t0
+    }
+
+    /**
+     * Clears stuck fingers without a phone restart: a normal tap with as many fingers as are stuck
+     * lifts them. We can't see how many, so escalate 2, 3, 4, 5 fingers, checking after each. Never
+     * jump high: with 2 stuck, a 10-finger tap went over Android's limit, got cancelled itself and
+     * left 11 stuck (gesture lab, 2026-12-02). A tap with fewer fingers than are stuck changes nothing.
+     */
+    fun repairStuckTouches(): Boolean {
+        for (k in 2..Config.REPAIR_MAX_FINGERS) {
+            tapProbe(k, 50)
+            Thread.sleep(150)
+            if (touchWorks() == true) { Log.d("FischMacro", "touch repaired with a $k-finger tap"); return true }
+        }
+        return false
+    }
+
+    /** A short gesture is still in progress (the next one would wait for it). Read-only, for callers
+     * that would rather keep working than block - e.g. rhythm, which batches lanes meanwhile. */
+    val gestureBusy: Boolean get() = busyUntil > android.os.SystemClock.uptimeMillis()
 
     private fun waitForPreviousGesture() {
         val wait = busyUntil - android.os.SystemClock.uptimeMillis()
@@ -189,10 +261,9 @@ class TapService : AccessibilityService() {
         val active = m != null && !m.paused
         // Green/red on a dark bar so the overlay never looks like the white SHAKE button
         // or the reel bar to the macro's own screen reading.
-        button.text = if (active) "❚❚" else "▶"
-        button.textSize = if (active) 9f else 11f
-        button.setTextColor(if (active) Color.WHITE else Color.rgb(16, 40, 26))
-        button.background = circle(if (active) Color.rgb(226, 84, 84) else Color.rgb(74, 214, 140))
+        button.text = ""
+        button.background = withIcon(circle(if (active) Color.rgb(226, 84, 84) else Color.rgb(74, 214, 140)),
+            if (active) R.drawable.ic_pause else R.drawable.ic_play, if (active) Color.WHITE else Color.rgb(16, 40, 26), 7)
         statusDot.background = circle(when {
             m == null -> Color.rgb(120, 124, 132)
             m.paused -> Color.rgb(240, 172, 60)
@@ -204,7 +275,8 @@ class TapService : AccessibilityService() {
         profileText.text = (if (words.size >= 2) words.take(2).joinToString("") { it.take(1) } else name.take(2)).uppercase()
         // Top strip: which config (rod) is in use, plus the Lullaby mode when that's the minigame.
         if (stripView != null) {
-            Settings.load(this)
+            // Use the values already loaded (the macro reloads them each round); reading the config
+            // file here ran on the main thread at every SHAKE tap.
             val mode = if (Settings.minigame == "clock")
                 Settings.fields.first { it.key == "lullabyMode" }.options.firstOrNull { it.first == Settings.lullabyMode }?.second
             else null
@@ -258,9 +330,8 @@ class TapService : AccessibilityService() {
             maxWidth = px(96f)
         }
         val gear = TextView(this).apply {
-            text = "⚙"; textSize = 12f; gravity = Gravity.CENTER
-            setTextColor(Color.rgb(225, 227, 231))
-            background = circle(Color.argb(40, 255, 255, 255))
+            gravity = Gravity.CENTER
+            background = withIcon(circle(Color.argb(40, 255, 255, 255)), R.drawable.ic_gear, Color.rgb(225, 227, 231), 6)
         }
         // Vertical bar:  ( ▶ )  /  ● status  /  ( ⚙ )
         statusText.visibility = View.GONE   // status shows as the dot colour; full text lives in the app
@@ -277,10 +348,7 @@ class TapService : AccessibilityService() {
             orientation = LinearLayout.VERTICAL
             gravity = Gravity.CENTER_HORIZONTAL
             setPadding(px(4f), px(4f), px(4f), px(4f))
-            background = GradientDrawable().apply {
-                setColor(Color.argb(225, 22, 23, 26)); cornerRadius = 18 * dp
-                setStroke(maxOf(1, px(0.7f)), Color.argb(45, 255, 255, 255))
-            }
+            background = nightPanel(18 * dp)
             addView(button, LinearLayout.LayoutParams(px(28f), px(28f)))
             addView(info, LinearLayout.LayoutParams(px(28f), WRAP))
             addView(gear, LinearLayout.LayoutParams(px(28f), px(28f)))
@@ -313,10 +381,7 @@ class TapService : AccessibilityService() {
             maxWidth = (Screen.landscapeSize(this@TapService).first * 0.11f).toInt()   // stays clear of the play area
             ellipsize = android.text.TextUtils.TruncateAt.END
             setPadding(px(10f), px(3f), px(10f), px(3f))
-            background = GradientDrawable().apply {
-                setColor(Color.argb(200, 22, 23, 26)); cornerRadius = 10 * dp
-                setStroke(maxOf(1, px(0.7f)), Color.argb(45, 255, 255, 255))
-            }
+            background = nightPanel(10 * dp)
         }
         val stripParams = WindowManager.LayoutParams(
             WindowManager.LayoutParams.WRAP_CONTENT, WindowManager.LayoutParams.WRAP_CONTENT,
@@ -339,6 +404,23 @@ class TapService : AccessibilityService() {
         makeStripDraggable(stripText, stripParams)
         stripText.viewTreeObserver.addOnGlobalLayoutListener { updateStripBounds() }
         refreshButton()
+    }
+
+    /** The overlay's panel look: the icon's charcoal gradient with a faint edge ("night sky" style).
+     *  Same sizes as before; only the look changed (the SHAKE search skips our overlay area anyway). */
+    private fun nightPanel(radius: Float) = GradientDrawable(GradientDrawable.Orientation.TOP_BOTTOM,
+        if (applicationInfo.flags and android.content.pm.ApplicationInfo.FLAG_DEBUGGABLE != 0)   // debug build: blue
+            intArrayOf(Color.argb(232, 46, 84, 160), Color.argb(232, 14, 26, 62))
+        else intArrayOf(Color.argb(232, 62, 62, 70), Color.argb(232, 24, 24, 28))).apply {
+        cornerRadius = radius
+        setStroke(maxOf(1, (0.8f * resources.displayMetrics.density).toInt()), Color.argb(60, 236, 236, 241))
+    }
+
+    /** [base] with a line icon (res/drawable/ic_*.xml) on top, [insetDp] in from each side. */
+    private fun withIcon(base: android.graphics.drawable.Drawable, res: Int, tint: Int, insetDp: Int): android.graphics.drawable.Drawable {
+        val ic = getDrawable(res)!!.mutate().apply { setTint(tint) }
+        val inset = (insetDp * resources.displayMetrics.density).toInt()
+        return android.graphics.drawable.LayerDrawable(arrayOf(base, android.graphics.drawable.InsetDrawable(ic, inset)))
     }
 
     private fun circle(color: Int) = GradientDrawable().apply {

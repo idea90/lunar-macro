@@ -1,9 +1,14 @@
 """Offline prototype of the SHAKE-word detector: find the pure-white letters of "SHAKE".
-python3 shake_word.py make <png> <cx> <cy>     -> writes tune/shake_template.txt
-python3 shake_word.py find <png>...            -> prints matches"""
+tune/.venv/bin/python shake_word.py make <png> <cx> <cy>     -> writes tune/shake_template.txt
+tune/.venv/bin/python shake_word.py find <png>...            -> prints matches"""
 import sys, os
 sys.path.insert(0, os.path.dirname(os.path.abspath(__file__)))
-from png_px import load
+from PIL import Image
+
+def load(path):
+    """(w, h, bytes-per-pixel, rows): rows[y][x*3:x*3+3] = RGB."""
+    im = Image.open(path).convert('RGB'); w, h = im.size; b = im.tobytes()
+    return w, h, 3, [b[y * w * 3:(y + 1) * w * 3] for y in range(h)]
 TPL = os.path.join(os.path.dirname(os.path.abspath(__file__)), 'shake_template.txt')
 WHITE = 235
 

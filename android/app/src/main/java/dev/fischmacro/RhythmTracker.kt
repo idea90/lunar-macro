@@ -49,11 +49,18 @@ class RhythmTracker(
     private fun near(c: Int, t: Int) = abs((c shr 16 and 0xFF) - (t shr 16 and 0xFF)) < colorTol &&
         abs((c shr 8 and 0xFF) - (t shr 8 and 0xFF)) < colorTol && abs((c and 0xFF) - (t and 0xFF)) < colorTol
 
+    /** Lane [i]'s note colour; lanes beyond the known colours (extra lanes in the settings) just need
+     * to be bright, like rhythmShowing() treats them. */
+    private fun laneColour(c: Int, i: Int): Boolean {
+        val t = colors.getOrNull(i) ?: return (c shr 16 and 0xFF) + (c shr 8 and 0xFF) + (c and 0xFF) >= 400
+        return near(c, t)
+    }
+
     /** Bottom edges (fractions of height) of the notes visible above the target ring in lane [i]. */
     private fun bottomEdges(f: Pixels, i: Int): List<Float> {
         val x = (lanesX[i] * f.w).toInt().coerceIn(2, f.w - 3)
         val y0 = ((ringY - scanStart) * f.h).toInt(); val y1 = (scanTop * f.h).toInt()
-        fun on(y: Int) = near(f.pixel(x, y), colors[i]) || near(f.pixel(x - 2, y), colors[i]) || near(f.pixel(x + 2, y), colors[i])
+        fun on(y: Int) = laneColour(f.pixel(x, y), i) || laneColour(f.pixel(x - 2, y), i) || laneColour(f.pixel(x + 2, y), i)
         // Runs of lane colour, from y0 up to y1: lower ends (bottom edges) and upper ends, in pixels.
         val lows = ArrayList<Int>(); val highs = ArrayList<Int>()
         var y = y0; var inRun = false; var low = 0

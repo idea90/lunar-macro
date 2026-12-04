@@ -1,0 +1,10 @@
+<?xml version="1.0" encoding="utf-8"?>
+<!-- Debug builds only: the stuck-touch gesture lab (GestureLab.kt). Release builds don't contain it:
+     it deliberately causes stuck touches, and is exported so adb can start it. -->
+<manifest xmlns:android="http://schemas.android.com/apk/res/android">
+    <application>
+        <activity android:name=".GestureLabActivity" android:exported="true"
+            android:screenOrientation="sensorLandscape" android:launchMode="singleTop"
+            android:theme="@android:style/Theme.Material.NoActionBar.Fullscreen" />
+    </application>
+</manifest>

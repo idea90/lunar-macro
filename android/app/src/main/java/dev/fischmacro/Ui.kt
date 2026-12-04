@@ -15,7 +15,10 @@ import android.widget.HorizontalScrollView
 import android.widget.LinearLayout
 import android.widget.TextView
 
-/** Shared look for the app: light grey page, white grouped cards, charcoal accent. */
+/**
+ * Shared "night sky" look (matches the icon and banner in art/): a gradient page with faint stars
+ * (StarfieldView), see-through cards with a hairline edge, and moon-silver accents.
+ */
 class Ui(val ctx: Context) {
     companion object {
         // Palette: set by applyTheme() for light or dark mode before any view is built.
@@ -23,6 +26,11 @@ class Ui(val ctx: Context) {
         var LINE = 0; var STROKE = 0; var TEXT = 0; var SUB = 0; var MUTED = 0
         var ACCENT = 0; var ON_ACCENT = 0; var ACCENT_SOFT = 0; var TRACK = 0
         var GOOD = 0; var BAD = 0; var WARN = 0; var RIPPLE = 0
+        var PAGE_TOP = 0; var PAGE_BOTTOM = 0; var STAR = 0
+        /** The moon's silver gradient (icon artwork): light top-left to darker bottom-right. */
+        var MOON_LIGHT = Color.rgb(236, 236, 241); var MOON_DARK = Color.rgb(166, 166, 175)
+        /** Debug builds are blue (like the debug icon) so they can't be mistaken for the release app. */
+        var debugBuild = false
         var dark = false
 
         private fun themeFile(ctx: Context) = java.io.File(ctx.getExternalFilesDir(null), "theme.txt")
@@ -35,32 +43,54 @@ class Ui(val ctx: Context) {
             val systemDark = (ctx.resources.configuration.uiMode and
                 android.content.res.Configuration.UI_MODE_NIGHT_MASK) == android.content.res.Configuration.UI_MODE_NIGHT_YES
             dark = when (themeMode(ctx)) { "dark" -> true; "light" -> false; else -> systemDark }
+            debugBuild = ctx.applicationInfo.flags and android.content.pm.ApplicationInfo.FLAG_DEBUGGABLE != 0
+            MOON_LIGHT = if (debugBuild) Color.rgb(222, 234, 255) else Color.rgb(236, 236, 241)
+            MOON_DARK = if (debugBuild) Color.rgb(140, 170, 232) else Color.rgb(166, 166, 175)
             if (dark) {
-                BG = Color.rgb(14, 15, 17); CARD = Color.rgb(27, 28, 31); FIELD = Color.rgb(38, 40, 44)
-                SEG_TRACK = Color.rgb(38, 40, 44); SEG_SEL = Color.rgb(64, 66, 72)
-                LINE = Color.rgb(44, 46, 50); STROKE = Color.rgb(56, 58, 64)
-                TEXT = Color.rgb(237, 238, 240); SUB = Color.rgb(168, 172, 180); MUTED = Color.rgb(122, 127, 136)
-                ACCENT = Color.rgb(237, 238, 240); ON_ACCENT = Color.rgb(18, 19, 22); ACCENT_SOFT = Color.rgb(74, 77, 83)
-                TRACK = Color.rgb(60, 63, 68)
-                GOOD = Color.rgb(60, 193, 127); BAD = Color.rgb(240, 96, 95); WARN = Color.rgb(240, 172, 60)
+                // Night: the icon's charcoal gradient, silver moonlight.
+                PAGE_TOP = Color.rgb(44, 44, 50); PAGE_BOTTOM = Color.rgb(14, 14, 17); STAR = Color.rgb(205, 205, 214)
+                BG = Color.rgb(22, 22, 26); CARD = Color.argb(205, 36, 36, 41); FIELD = Color.rgb(46, 46, 52)
+                SEG_TRACK = Color.argb(220, 40, 40, 46); SEG_SEL = Color.rgb(74, 74, 82)
+                LINE = Color.argb(26, 255, 255, 255); STROKE = Color.argb(38, 255, 255, 255)
+                TEXT = Color.rgb(242, 242, 246); SUB = Color.rgb(172, 172, 182); MUTED = Color.rgb(122, 122, 134)
+                ACCENT = MOON_LIGHT; ON_ACCENT = Color.rgb(24, 24, 28); ACCENT_SOFT = Color.rgb(82, 82, 90)
+                TRACK = Color.rgb(60, 60, 68)
+                GOOD = Color.rgb(112, 222, 164); BAD = Color.rgb(246, 116, 116); WARN = Color.rgb(246, 192, 94)
                 RIPPLE = Color.argb(34, 255, 255, 255)
             } else {
-                BG = Color.rgb(242, 243, 245); CARD = Color.WHITE; FIELD = Color.rgb(242, 243, 245)
-                SEG_TRACK = Color.rgb(230, 232, 235); SEG_SEL = Color.WHITE
-                LINE = Color.rgb(233, 235, 238); STROKE = Color.rgb(218, 221, 226)
-                TEXT = Color.rgb(24, 26, 30); SUB = Color.rgb(96, 101, 110); MUTED = Color.rgb(140, 146, 156)
-                ACCENT = Color.rgb(34, 37, 42); ON_ACCENT = Color.WHITE; ACCENT_SOFT = Color.rgb(150, 154, 162)
-                TRACK = Color.rgb(214, 217, 222)
-                GOOD = Color.rgb(38, 160, 104); BAD = Color.rgb(222, 70, 72); WARN = Color.rgb(232, 160, 40)
+                // Day: pale silver sky with grey stars.
+                PAGE_TOP = Color.rgb(248, 248, 251); PAGE_BOTTOM = Color.rgb(226, 226, 233); STAR = Color.rgb(120, 120, 134)
+                BG = Color.rgb(240, 240, 245); CARD = Color.argb(232, 255, 255, 255); FIELD = Color.rgb(238, 238, 243)
+                SEG_TRACK = Color.argb(230, 226, 226, 233); SEG_SEL = Color.WHITE
+                LINE = Color.argb(20, 0, 0, 0); STROKE = Color.argb(30, 0, 0, 0)
+                TEXT = Color.rgb(26, 26, 32); SUB = Color.rgb(92, 92, 104); MUTED = Color.rgb(142, 142, 154)
+                ACCENT = Color.rgb(40, 40, 48); ON_ACCENT = Color.WHITE; ACCENT_SOFT = Color.rgb(160, 160, 170)
+                TRACK = Color.rgb(212, 212, 220)
+                GOOD = Color.rgb(30, 160, 100); BAD = Color.rgb(222, 70, 72); WARN = Color.rgb(222, 150, 30)
                 RIPPLE = Color.argb(26, 0, 0, 0)
+            }
+            if (debugBuild) {
+                // Blue night (debug icon: #3A77DF -> #162A61).
+                if (dark) {
+                    PAGE_TOP = Color.rgb(36, 66, 132); PAGE_BOTTOM = Color.rgb(8, 15, 38); STAR = Color.rgb(196, 214, 255)
+                    BG = Color.rgb(14, 24, 52); CARD = Color.argb(205, 22, 38, 80); FIELD = Color.rgb(34, 56, 106)
+                    SEG_TRACK = Color.argb(220, 26, 44, 90); SEG_SEL = Color.rgb(58, 92, 166)
+                    ACCENT = MOON_LIGHT; ACCENT_SOFT = Color.rgb(62, 86, 140); TRACK = Color.rgb(46, 68, 118)
+                    SUB = Color.rgb(170, 186, 220); MUTED = Color.rgb(118, 136, 176)
+                } else {
+                    PAGE_TOP = Color.rgb(242, 247, 255); PAGE_BOTTOM = Color.rgb(208, 222, 250); STAR = Color.rgb(96, 128, 200)
+                    BG = Color.rgb(234, 241, 255); CARD = Color.argb(232, 255, 255, 255); FIELD = Color.rgb(230, 238, 254)
+                    SEG_TRACK = Color.argb(230, 216, 228, 252); ACCENT = Color.rgb(36, 74, 160); ACCENT_SOFT = Color.rgb(150, 172, 220)
+                    TRACK = Color.rgb(200, 214, 244); SUB = Color.rgb(70, 88, 128); MUTED = Color.rgb(122, 140, 180)
+                }
             }
         }
 
         /** Status/navigation bars matching the page (dark icons on a light page). */
         fun styleSystemBars(activity: android.app.Activity) {
             activity.window.decorView  // create the window decor first, or insetsController crashes
-            activity.window.statusBarColor = BG
-            activity.window.navigationBarColor = BG
+            activity.window.statusBarColor = PAGE_TOP
+            activity.window.navigationBarColor = PAGE_BOTTOM
             if (android.os.Build.VERSION.SDK_INT >= 30) {
                 @Suppress("InlinedApi")
                 val light = android.view.WindowInsetsController.APPEARANCE_LIGHT_STATUS_BARS or
@@ -99,11 +129,31 @@ class Ui(val ctx: Context) {
         setPadding(px(6f), px(14f), px(6f), px(6f))
     }
 
-    /** White rounded card; rows added with [addRow] get hairlines between them. */
+    /** See-through rounded card with a hairline edge; rows added with [addRow] get hairlines between them. */
     fun card() = LinearLayout(ctx).apply {
         orientation = LinearLayout.VERTICAL
-        background = rounded(CARD, 16f)
-        elevation = 0.5f * dp
+        background = rounded(CARD, 20f, STROKE)
+        clipToOutline = true
+    }
+
+    /** The page gradient as a drawable (for panels without a StarfieldView behind them). */
+    fun page(radius: Float = 0f) = GradientDrawable(GradientDrawable.Orientation.TOP_BOTTOM, intArrayOf(PAGE_TOP, PAGE_BOTTOM)).apply {
+        cornerRadius = radius * dp
+    }
+
+    /** Silver moon gradient (dark mode) or solid accent (light mode), for the main buttons. */
+    fun accentFill(radius: Float): Drawable = if (dark)
+        GradientDrawable(GradientDrawable.Orientation.TL_BR, intArrayOf(MOON_LIGHT, MOON_DARK)).apply { cornerRadius = radius * dp }
+        else rounded(ACCENT, radius)
+
+    /** Small rounded pill: optional status dot, text, optional chevron. */
+    fun pill(label: String, dotColor: Int?, chevron: Boolean = false) = LinearLayout(ctx).apply {
+        orientation = LinearLayout.HORIZONTAL; gravity = Gravity.CENTER_VERTICAL
+        setPadding(px(12f), px(7f), px(if (chevron) 9f else 13f), px(7f))
+        background = pressable(CARD, 16f, STROKE)
+        if (dotColor != null) addView(dot(dotColor).apply { (layoutParams as LinearLayout.LayoutParams).marginEnd = px(7f) })
+        addView(text(label, 13f, TEXT, MEDIUM).apply { maxLines = 1 })
+        if (chevron) addView(icon(R.drawable.ic_chevron_right, MUTED, 15f).apply { (layoutParams as LinearLayout.LayoutParams).marginStart = px(4f) })
     }
 
     fun LinearLayout.addRow(v: View) {
@@ -118,7 +168,7 @@ class Ui(val ctx: Context) {
         text = label; textSize = 14f; typeface = MEDIUM; gravity = Gravity.CENTER
         setPadding(px(18f), px(11f), px(18f), px(11f))
         when (style) {
-            Style.FILLED -> { setTextColor(ON_ACCENT); background = pressable(ACCENT, 12f) }
+            Style.FILLED -> { setTextColor(ON_ACCENT); background = RippleDrawable(ColorStateList.valueOf(RIPPLE), accentFill(12f), rounded(Color.WHITE, 12f)) }
             Style.OUTLINE -> { setTextColor(TEXT); background = pressable(CARD, 12f, STROKE) }
             Style.GHOST -> { setTextColor(SUB); background = pressable(Color.TRANSPARENT, 12f) }
             Style.DANGER -> { setTextColor(BAD); background = pressable(Color.TRANSPARENT, 12f) }
@@ -126,9 +176,19 @@ class Ui(val ctx: Context) {
         setOnClickListener { onClick() }
     }
 
-    /** Round grey icon button (✕, ◑ ...). */
-    fun iconButton(glyph: String, onClick: () -> Unit) = TextView(ctx).apply {
-        text = glyph; textSize = 14f; setTextColor(SUB); gravity = Gravity.CENTER
+    /** A line icon (res/drawable/ic_*.xml) tinted [color]. */
+    fun tinted(res: Int, color: Int): Drawable = ctx.getDrawable(res)!!.mutate().apply { setTint(color) }
+
+    /** A line icon as a view, [size] dp square. */
+    fun icon(res: Int, color: Int = SUB, size: Float = 20f) = android.widget.ImageView(ctx).apply {
+        setImageDrawable(tinted(res, color))
+        layoutParams = LinearLayout.LayoutParams(px(size), px(size))
+    }
+
+    /** Round icon button (close, hide, theme...). */
+    fun iconButton(res: Int, onClick: () -> Unit) = android.widget.ImageView(ctx).apply {
+        setImageDrawable(tinted(res, SUB))
+        setPadding(px(9f), px(9f), px(9f), px(9f))
         background = pressable(SEG_TRACK, 18f)
         setOnClickListener { onClick() }
     }
@@ -172,13 +232,14 @@ class Ui(val ctx: Context) {
 
     /** iOS-style switch. Returns the view and a painter for the on/off state. */
     fun switch(onToggle: () -> Unit): Pair<View, (Boolean) -> Unit> {
-        val knob = View(ctx).apply { background = rounded(Color.WHITE, 12f); elevation = 2f * dp }
+        val knob = View(ctx).apply { elevation = 2f * dp }
         val track = FrameLayout(ctx).apply {
             addView(knob, FrameLayout.LayoutParams(px(24f), px(24f)).apply { setMargins(px(3f), px(3f), px(3f), px(3f)) })
             setOnClickListener { onToggle() }
         }
         val paint = { on: Boolean ->
-            track.background = rounded(if (on) ACCENT else TRACK, 15f)
+            track.background = if (on) accentFill(15f) else rounded(TRACK, 15f)
+            knob.background = rounded(if (on && dark) ON_ACCENT else Color.WHITE, 12f)   // dark knob on the silver track
             (knob.layoutParams as FrameLayout.LayoutParams).gravity =
                 (if (on) Gravity.END else Gravity.START) or Gravity.CENTER_VERTICAL
             knob.requestLayout()

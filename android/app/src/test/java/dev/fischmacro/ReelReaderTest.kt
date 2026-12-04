@@ -1,0 +1,77 @@
+package dev.fischmacro
+
+import org.junit.After
+import org.junit.Assert.assertEquals
+import org.junit.Assert.assertNotNull
+import org.junit.Assert.assertNull
+import org.junit.Assert.assertTrue
+import org.junit.Assume.assumeTrue
+import org.junit.Before
+import org.junit.Test
+import java.io.File
+import java.nio.ByteBuffer
+import java.nio.file.Files
+
+/**
+ * ReelReader on saved screenshots (tune/reel_cases/ (.rgb files: 8-byte w,h header + RGB bytes), local only
+ * not in git - the test is skipped without them). Each case is read with its rod's built-in config.
+ */
+class ReelReaderTest {
+    private val cases = File(File("../..").canonicalFile, "tune/reel_cases")   // gradle runs tests in android/app
+    private lateinit var dir: File
+
+    @Before fun setUp() { dir = Files.createTempDirectory("lunar").toFile(); Settings.baseDirOverride = dir }
+    @After fun tearDown() { Settings.baseDirOverride = null; dir.deleteRecursively() }
+
+    private class Rgb(override val w: Int, override val h: Int, val px: IntArray) : Pixels {
+        override fun pixel(x: Int, y: Int) = px[y * w + x]
+    }
+
+    private fun load(name: String): Rgb {
+        val f = File(cases, "$name.rgb")
+        assumeTrue("missing $f", f.exists())
+        val b = ByteBuffer.wrap(f.readBytes()); val w = b.int; val h = b.int
+        return Rgb(w, h, IntArray(w * h) { (b.get().toInt() and 0xFF shl 16) or (b.get().toInt() and 0xFF shl 8) or (b.get().toInt() and 0xFF) })
+    }
+
+    private fun read(case: String, config: String): ReelReader.Reel? {
+        val f = load(case)
+        val ctx = android.content.ContextWrapper(null)
+        Settings.load(ctx)                                      // creates the built-in configs
+        File(dir, "active_profile.txt").writeText(config)
+        Settings.load(ctx)
+        assertEquals(config, Settings.activeProfile(ctx))
+        return ReelReader.read(f).also { println("$case [$config]: " + (it?.let { r -> "fish %.3f bar %.3f w %.3f".format(r.fish, r.bar, r.barWidth) } ?: "none")) }
+    }
+
+    /** A reel is found, with fish and bar where they are on the screenshot (fractions of width). */
+    private fun reel(case: String, config: String, fish: Float, bar: Float) {
+        val r = read(case, config); assertNotNull("$case: no reel", r)
+        assertEquals("$case fish", fish, r!!.fish, 0.01f)
+        assertEquals("$case bar", bar, r.bar, 0.01f)
+    }
+
+    @Test fun defaultReels() { reel("default_user1", "Default", 0.500f, 0.500f); reel("default_s8", "Default", 0.524f, 0.469f) }
+    @Test fun castbound() = reel("castbound_151432", "Castbound", 0.490f, 0.426f)
+    @Test fun astraeus() = reel("astraeus_151616", "Astraeus Serenade", 0.500f, 0.501f)
+    @Test fun glorp() { reel("glorp_154224", "Blade Of Glorp", 0.487f, 0.395f); reel("glorp_153733", "Blade Of Glorp", 0.500f, 0.495f) }
+    @Test fun harpoon() = reel("harpoon_user_shot", "Halibut Harpoon", 0.500f, 0.414f)
+    // Measured by eye on the screenshots: Default skin bar 958..1466 px, Lucis 885..1376, fish pill at 1211.
+    @Test fun masterlineBothSkins() {
+        reel("masterline_default", "Masterline Rod", 0.4996f, 0.5000f)
+        reel("masterline_lucis", "Masterline Rod", 0.4996f, 0.4664f)
+        // Live 2026-12-02 Lucis reels logged bar widths 0.045-0.064 (real 0.197); cause not found yet. Checked
+        // here: with the fish visible on the middle row too (fishing line painted off the pill), Lucis still
+        // reads right (the middle row's yellow pieces fail the 85% fill rule on this frame).
+        reel("masterline_lucis_noline", "Masterline Rod", 0.4996f, 0.4664f)
+        assertTrue("Lucis width", read("masterline_lucis_noline", "Masterline Rod")!!.barWidth > 0.15f)
+    }
+    // Black bar 1147..1277 px (true centre 0.5000; the grey left end is skipped, bias corrects), fish 1211.
+    @Test fun duskwire() {
+        reel("duskwire", "Duskwire", 0.4996f, 0.5000f)
+        // Darkness mode must not take dark scenery for a bar (idle screen with bait text, other screens).
+        for (fake in listOf("fake_duskwire_idle", "fake_hotbar", "fake_b0")) assertNull(fake, read(fake, "Duskwire"))
+    }
+
+    @Test fun notAReel() { assertNull(read("fake_hotbar", "Default")); assertNull(read("fake_b0", "Default")) }
+}

@@ -12,7 +12,7 @@ class SettingsActivity : Activity() {
         Ui.styleSystemBars(this)
         val pad = (12 * resources.displayMetrics.density).toInt()
         setContentView(FrameLayout(this).apply {
-            setBackgroundColor(Ui.BG)
+            background = Ui(this@SettingsActivity).page()
             setOnApplyWindowInsetsListener { v, insets ->
                 if (android.os.Build.VERSION.SDK_INT >= 30) {
                     val bars = insets.getInsets(android.view.WindowInsets.Type.systemBars() or android.view.WindowInsets.Type.ime())

@@ -17,13 +17,19 @@ def check(a):
     old = len(fish) > 0 and bar.sum() >= 0.03 * W and bar.sum() < 0.97 * (X1 - X0)
     # new: longest run of bar pixels, gaps up to 16 px (fish line, arrows on the bar)
     best = (0, 0, 0); start = None; last = None
-    for i in np.flatnonzero(bar):
-        if start is None or i - last > 16: start = i
-        last = i
+    fishset = set(fish)
+    for i in range(len(row)):
+        if bar[i]:
+            if start is None or i - last > 16: start = i
+            last = i
+        elif i in fishset and start is not None and i - last <= 16:
+            last = i                      # a fish inside the bar continues the run (app: readReelRaw)
+        else:
+            continue
         if last - start > best[0]: best = (last - start, start, last)
     run, a0, a1 = best
     rest = np.ones(len(row), bool); rest[a0:a1 + 1] = False
-    fill = bar[a0:a1 + 1].sum() / max(1, run + 1)            # solid bar ~0.95, text ~0.5
+    fill = (bar[a0:a1 + 1].sum() + sum(1 for i in fishset if a0 <= i <= a1)) / max(1, run + 1)            # solid bar ~0.95, text ~0.5
     barlum = np.median(s[a0:a1 + 1][bar[a0:a1 + 1]]) if run else 0
     dark_rest = (s[rest] < 0.6 * barlum).mean() if rest.any() else 1.0   # track clearly darker than the bar
     new = old and run >= 0.03 * W and run < 0.97 * (X1 - X0) and fill >= 0.85 and dark_rest >= 0.7

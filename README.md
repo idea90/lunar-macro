@@ -1,63 +1,46 @@
-# Fisch mobile macro (Android + ADB)
+# Lunar Macro
 
-Runs on your PC and controls your Android phone over USB: **cast → tap SHAKE → play the reel bar → repeat**.
+![Lunar Macro](art/banner.png)
 
-## Setup
-1. On the phone: Settings → About phone → tap *Build number* 7× → Developer options → enable **USB debugging**.
-2. On the PC:
-   ```bash
-   sudo pacman -S android-tools     # or: sudo apt install adb
-   pip install numpy pillow
-   adb devices                      # accept the prompt on your phone
-   ```
-3. Open Fisch in landscape, equip your rod.
+An Android app that plays the fishing loop in the Roblox game Fisch on the phone itself, with no PC
+needed: **cast → tap SHAKE → play the reel minigame → repeat**. It sees the screen through Android's
+screen recording and taps through an accessibility service.
 
-## Calibrate (required – values differ per phone)
-```bash
-python3 fisch_macro.py screenshot      # saves screen.png
-python3 fisch_macro.py pick 1200 950   # shows the colour at that pixel
-```
-Take screenshots at each stage and fill `config.json`:
+Built and tuned on a Pixel 9 (2424×1080, landscape). Other screen sizes may need configs retuned.
 
-| key | what to set |
-|---|---|
-| `cast.x/y` | a spot on the screen that casts when held (not on a button) |
-| `cast.hold_ms` | how long to hold for the power you want |
-| `shake.color` | colour of the SHAKE button |
-| `reel.y` | a pixel row going through the middle of the reel bar |
-| `reel.x_start/x_end` | left/right ends of the reel bar |
-| `reel.fish_color` | colour of the fish icon on that row |
-| `reel.bar_color` | colour of your (white) catch bar on that row |
+## Supported rods
 
-Open `screen.png` in any image viewer that shows cursor coordinates (e.g. GIMP) to find X/Y.
+Built-in configs: Default, Tryhard, Pinion Aria, Rhythm rod, Lullaby Rod, Stellarwave Melody,
+Halibut Harpoon, Bellona's Waraxe (two bars), Astraeus Serenade, Castbound, Blade Of Glorp.
+With "Auto-pick config from rod" on, the app picks the config from the equipped rod.
 
-## Run
-```bash
-python3 fisch_macro.py run     # Ctrl+C to stop
-```
+## Install
 
-Tips: if the bar overshoots, lower `reel.hold_ms`; if it can't keep up, raise it. If shake taps the wrong things, tighten `shake.tolerance` or raise `min_pixels`.
+Build the APK (needs the Android SDK; see `android/`):
 
----
-
-# Kotlin Android app (runs on the phone itself, no PC needed)
-
-Project: `android/`. Build and install:
 ```bash
 cd android
-./gradlew assembleDebug
-adb install -r app/build/outputs/apk/debug/app-debug.apk   # or copy the APK to your phone
+./gradlew assembleRelease      # APK: app/build/outputs/apk/release/app-release.apk
 ```
-On the phone, open **Fisch Macro**:
-1. Press **Enable tap permission** and turn on *Fisch Macro* under Accessibility.
-2. Press **Start macro**, allow screen recording of the **entire screen**, then open Fisch with your rod equipped.
-3. Stop it from the notification.
 
-Tune positions/colours in `android/app/src/main/java/dev/fischmacro/Config.kt`, then rebuild.
-Positions there are **fractions** of the landscape screen (e.g. pixel 1200 on a 2400-wide screen = 0.5).
-Use the `screenshot` / `pick` commands above, or any colour-picker app on a phone screenshot, to find the values.
+Copy the APK to the phone and open it, or install over USB with `adb install -r <apk>`.
+
+## Use
+
+1. Turn on the tap permission: Settings → Accessibility → **Lunar Macro**.
+2. Pick your rod's config in the app's Settings.
+3. Turn on the overlay, open Fisch, tap **▶** and choose **"Entire screen"** when asked to record.
+4. Tap ▶ again to pause, hold ▶ to stop. ⚙ opens settings, hold ⚙ to hide the bar. Drag the bar to move it.
+
+If taps stop working ("Touch stuck"), the app tries to repair it itself; if that fails, restart the phone.
+
+## For developers
+
+`CLAUDE.md` explains how everything works: detection, timings, configs, and what was measured.
+Unit tests: `./gradlew testDebugUnitTest` (some need local screenshots in `tune/` and are skipped without them).
 
 ## Credits
+
 The Stellarwave Melody (zodiac) approach — tap the sign that changes, ignoring the moving fish line —
 was inspired by reading Solar-Fishing by Catman2608 (https://github.com/Catman2608/Solar-Fishing).
 No code or images from that project are included here.
