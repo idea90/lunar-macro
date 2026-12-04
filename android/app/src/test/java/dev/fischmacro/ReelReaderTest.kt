@@ -55,6 +55,27 @@ class ReelReaderTest {
     @Test fun castbound() = reel("castbound_151432", "Castbound", 0.490f, 0.426f)
     @Test fun astraeus() = reel("astraeus_151616", "Astraeus Serenade", 0.500f, 0.501f)
     @Test fun glorp() { reel("glorp_154224", "Blade Of Glorp", 0.487f, 0.395f); reel("glorp_153733", "Blade Of Glorp", 0.500f, 0.495f) }
+    /** Dark rock behind Glorp's see-through track (x ~0.351-0.356) also matches the fish colours. It used to be
+     *  averaged in with the real fish line (0.500); now the tall thin line wins (2026-12-04). */
+    @Test fun glorpScreenshotLime() = reel("glorp_175136", "Blade Of Glorp", 0.500f, 0.495f)
+
+    /** Synthetic Glorp frame like the 2026-12-04 video: lime bar 0.55-0.675, thin tall fish line at 0.608,
+     *  and a wide, tall rock-coloured blob at 0.346 on the track. The old average read ~0.42. */
+    @Test fun glorpRockIsNotTheFish() {
+        val ctx = android.content.ContextWrapper(null)
+        Settings.load(ctx); File(dir, "active_profile.txt").writeText("Blade Of Glorp"); Settings.load(ctx)
+        val w = 2424; val h = 1080; val y = (0.833f * h).toInt()
+        val px = IntArray(w * h) { 0x1C2425 }                                    // dark track (28,36,37)
+        fun box(x0: Int, x1: Int, y0: Int, y1: Int, c: Int) { for (yy in y0..y1) for (xx in x0..x1) px[yy * w + xx] = c }
+        box((0.55f * w).toInt(), (0.675f * w).toInt(), y - 18, y + 18, 0xB9EB76)  // lime bar
+        val fx = (0.608f * w).toInt(); box(fx - 4, fx + 3, y - 23, y + 23, 0x566B3C) // fish line over the bar (olive)
+        val rx = (0.346f * w).toInt(); box(rx - 11, rx + 10, y - 20, y + 20, 0x28312D) // rock: fish-core colour, wide
+        ReelReader.resetFish()
+        val r = ReelReader.read(Rgb(w, h, px)); assertNotNull(r)
+        assertEquals("fish", 0.608f, r!!.fish, 0.004f)
+        // and it sticks with the fish next frame
+        assertEquals("fish again", 0.608f, ReelReader.read(Rgb(w, h, px))!!.fish, 0.004f)
+    }
     @Test fun harpoon() = reel("harpoon_user_shot", "Halibut Harpoon", 0.500f, 0.414f)
     // Measured by eye on the screenshots: Default skin bar 958..1466 px, Lucis 885..1376, fish pill at 1211.
     @Test fun masterlineBothSkins() {

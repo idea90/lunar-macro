@@ -13,6 +13,8 @@ object Config {
     const val DUAL_HOLD_RX = 0.75f
     const val DUAL_HOLD_Y = 0.61f
     const val DUAL_RELEASE_WAIT_MS = 1500L   // at round end, wait at most this long for both fingers to lift
+    const val AUTOPICK_MISSES = 2        // unmatched rod names in a row (same slot) before falling back to Default
+    const val FISH_NEAR = 0.03f          // several fish candidates: keep the one this close to the last fish (fraction of width)
     const val FISH_RIM_MAX_WIDTH = 0.008f // fishRim: a fish line is at most this wide (fraction of width)
     const val WORKER_STOP_MS = 1500L
     const val TOUCH_CHECK_MS = 350L

@@ -27,6 +27,8 @@ class MacroService : Service() {
     @Volatile private var running = false
     /** Toggled by the floating overlay button. */
     @Volatile var paused = false
+    /** Started from the app and not yet resumed with ▶: waiting, not a user pause. */
+    @Volatile var armed = false
     /** Paused because the ⚙ panel is open - always a light pause (never stops recording). */
     @Volatile var pausedForSettings = false
     private var projection: MediaProjection? = null
@@ -47,10 +49,12 @@ class MacroService : Service() {
         val data = intent.getParcelableExtra<Intent>(EXTRA_DATA) ?: return START_NOT_STICKY
         startCapture(code, data)
 
+        // Allowed from the app: hold the recording, paused, until ▶ is tapped in game.
+        if (intent.getBooleanExtra(EXTRA_START_PAUSED, false)) { paused = true; armed = true }
         running = true
         worker = Thread(::loop, "fisch-macro").apply { start() }
         instance = this
-        status("Running")
+        status(if (armed) "Ready" else "Running")
         return START_NOT_STICKY
     }
 
@@ -236,17 +240,18 @@ class MacroService : Service() {
      * "Stop recording", end the whole session (Android needs fresh permission to record again).
      */
     private fun pauseCapture() {
-        if (Settings.stopOnPause && !pausedForSettings) {
+        if (Settings.stopOnPause && !pausedForSettings && !armed) {
             Log.d(TAG, "paused -> stopping screen recording")
             status("Stopped")
             stopSelf()
             running = false
             return
         }
-        status(if (pausedForSettings) "Paused (settings)" else "Paused")
+        status(when { armed -> "Ready - tap ▶"; pausedForSettings -> "Paused (settings)"; else -> "Paused" })
         Log.d(TAG, "paused -> screen capture off")
         display?.surface = null            // no more frames copied while paused
         while (running && paused) Thread.sleep(150)
+        armed = false
         display?.surface = reader?.surface // resume capturing
         reader?.acquireLatestImage()?.close() // drop any stale frame from before the pause
         Log.d(TAG, "resumed -> screen capture on")
@@ -322,6 +327,9 @@ class MacroService : Service() {
      * name (Default if none matches). Returns true if a rod is in hand (so don't re-equip from the
      * config's slot - you chose this rod).
      */
+    private var matchedSlot = -1   // hotbar slot whose rod name last matched a config
+    private var missReads = 0      // unreadable names in a row in that slot
+
     private fun autoPickConfig(): Boolean {
         if (!Settings.autoConfig(this)) return false
         val shot = withFrame { f ->
@@ -341,7 +349,16 @@ class MacroService : Service() {
                 2, java.util.concurrent.TimeUnit.SECONDS).text
         }.getOrElse { Log.d(TAG, "rod name: couldn't read ($it)"); return true }.replace('\n', ' ').trim()
         if (text.isEmpty()) return true
-        val want = Settings.configForRod(this, text) ?: Settings.DEFAULT_CONFIG
+        val match = Settings.configForRod(this, text)
+        // OCR sometimes garbles a name ("Blade Of ao Slorp", 2026-12-04) and that used to drop straight to
+        // Default, whose colours can't see the rod's minigame: a wasted round. Same slot as the last match =
+        // the same rod, so keep its config until AUTOPICK_MISSES reads in a row fail.
+        if (match == null && slot == matchedSlot && ++missReads < Config.AUTOPICK_MISSES) {
+            if (text != lastRodText) { Log.d(TAG, "rod in slot $slot: \"$text\" -> no match, keeping ${Settings.activeProfile(this)} ($missReads)"); lastRodText = text }
+            return true
+        }
+        if (match != null) { matchedSlot = slot; missReads = 0 } else matchedSlot = -1
+        val want = match ?: Settings.DEFAULT_CONFIG
         if (text != lastRodText) { Log.d(TAG, "rod in slot $slot: \"$text\" -> config $want"); lastRodText = text }
         if (want != Settings.activeProfile(this) && Settings.loadProfile(this, want) == null) {
             Settings.load(this)
@@ -936,6 +953,10 @@ class MacroService : Service() {
         val tracker = if (Settings.smartBar && !Settings.fishByContrast)
             BarTracker(Settings.reelXStart, Settings.reelXEnd, accelHold, accelRelease, latency) else null
         var lastHold = false
+        ReelReader.resetFish()
+        // Blade Of Glorp: park the bar on the fish during the laser warning, ride out the strike.
+        val laser = if (Settings.laserPark) LaserWatch() else null
+        var lastPhase = LaserWatch.Phase.NONE
         var rec: ReelRecorder? = null; var recTried = false
         try {
             while (running && !paused) {
@@ -943,6 +964,11 @@ class MacroService : Service() {
                     val frameNs = System.nanoTime()
                     if (!recTried) { recTried = true; rec = ReelRecorder.startIfOn(this, f.w, f.h) }
                     rec?.frame(f, frameNs, lastHold)
+                    val strike = laser?.update(f, frameNs) == LaserWatch.Phase.STRIKE
+                    tracker?.let {
+                        it.gapMs = if (strike) LaserWatch.GAP_MS else BarTracker.GAP_MS
+                        it.freezeWidth = strike
+                    }
                     val reel = if (tracker != null) tracker.update(f, frameNs, lastHold) else ReelReader.read(f)
                     reel to (if (chaseNotes && reel != null) findNote(f, reel.fish, noteColors) else null)
                 }?.getOrNull() ?: break
@@ -979,13 +1005,17 @@ class MacroService : Service() {
 
                 val e = fishX - (barX + Settings.bias)   // + = fish is to the right
                 val bangHold = bangHold(e, vel, accelHold, accelRelease, latency)
-                val hold = if (pulse != null) pulse.step(now, barX, vel, fishX - Settings.bias, r.barWidth, bangHold) else bangHold
+                val phase = laser?.phase ?: LaserWatch.Phase.NONE
+                if (phase != lastPhase) { Log.d(TAG, "laser: $phase"); lastPhase = phase }
+                val hold = if (pulse != null) pulse.step(now, barX, vel, fishX - Settings.bias, r.barWidth, bangHold,
+                    park = phase == LaserWatch.Phase.WARNING) else bangHold
                 t.setHolding(hold, Settings.holdX, Settings.holdY)
                 lastHold = hold
                 if (Config.REEL_DEBUG_LOG) Log.d(REEL_TAG,
                     "fish=%.3f note=%s bar=%.3f w=%.3f vel=%.3f e=%.3f hold=%b%s".format(
                         r.fish, noteX?.let { "%.3f@%.2f".format(it.first, it.second) } ?: "-", barX, r.barWidth, vel, e, hold,
                         (pulse?.let { " mode=${if (it.hover) "hover" else "chase"} duty=%.2f".format(it.duty) } ?: "") +
+                        (if (phase != LaserWatch.Phase.NONE) " laser=$phase" else "") +
                         (tracker?.let { " " + it.info } ?: "")))
             }
         } finally {
@@ -1014,6 +1044,7 @@ class MacroService : Service() {
     private fun dual() {
         Settings.load(this)
         Log.d(TAG, "two bars (profile: ${Settings.activeProfile(this) ?: "none"})")
+        ReelReader.resetFish()
         status("Two bars")
         val svc = TapService.instance ?: return
         val tr = Settings.dualTracks
@@ -1088,7 +1119,9 @@ class MacroService : Service() {
             return h
         }
 
-        fun step(now: Long, bar: Float, vel: Float, fish: Float, barW: Float, bangHold: Boolean): Boolean {
+        /** [park] = Glorp's laser warning: damp harder and stay in hover, so the bar sits still on the fish. */
+        fun step(now: Long, bar: Float, vel: Float, fish: Float, barW: Float, bangHold: Boolean,
+                 park: Boolean = false): Boolean {
             val latNs = (lat * 1e9f).toLong()
             while (sent.size > 1 && sent[1].first < now - latNs - 50_000_000) sent.removeFirst()
             // Forward-predict over the presses still "in flight".
@@ -1105,14 +1138,15 @@ class MacroService : Service() {
             p = if (lo <= hi) p.coerceIn(lo, hi) else (x0 + x1) / 2
             val e = fish - p
             val stop = abs(v) * v / (2 * (if (v > 0) aRel else aHold))
-            hover = abs(e - stop) <= 0.25f * barW * (if (hover) 1f else 0.8f)
+            hover = abs(e - stop) <= (if (park) 0.5f else 0.25f) * barW * (if (hover) 1f else 0.8f)
             val frameDt = if (lastNow == 0L) 0.017f else ((now - lastNow) / 1e9f).coerceIn(0.001f, 0.1f)
             lastNow = now
             val want = if (!hover) {
                 acc = 0f; duty = if (bangHold) 1f else 0f
                 bangHold
             } else {
-                duty = ((kp * e - kd * v + aRel) / (aHold + aRel)).coerceIn(0f, 1f)
+                val kdNow = if (park) kd * LaserWatch.PARK_KD else kd
+                duty = ((kp * e - kdNow * v + aRel) / (aHold + aRel)).coerceIn(0f, 1f)
                 acc = (acc + (duty - (if (out) 1f else 0f)) * frameDt).coerceIn(-0.025f, 0.025f)
                 acc > 0f
             }
@@ -1130,6 +1164,7 @@ class MacroService : Service() {
         const val ACTION_STOP = "dev.fischmacro.STOP"
         const val EXTRA_CODE = "code"
         const val EXTRA_DATA = "data"
+        const val EXTRA_START_PAUSED = "startPaused"
         private const val TAG = "FischMacro"
         private const val REEL_TAG = "FischReel"
     }

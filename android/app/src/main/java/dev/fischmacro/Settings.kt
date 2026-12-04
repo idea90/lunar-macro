@@ -1,5 +1,7 @@
 package dev.fischmacro
 
+import kotlin.math.abs
+
 import android.content.Context
 import android.util.Log
 import java.io.File
@@ -87,6 +89,8 @@ object Settings {
         Field("rhythmLanes", "Rhythm", "Lane positions X", "Centre of each lane's target ring, left to right (comma separated).", "0.303, 0.434, 0.566, 0.696", Kind.TEXT),
         Field("rhythmY", "Rhythm", "Target ring Y", "Height of the target rings.", "0.766", Kind.DECIMAL),
         Field("rhythmOffsetMs", "Rhythm", "Tap timing (ms)", "Each note is tapped once, when it's predicted to reach its ring, shifted by this. Negative = earlier. Raise if you get Good/Bad from tapping early, lower if late.", "-50", Kind.NUMBER),
+        Field("laserPark", "Reel control", "Laser warning (Blade Of Glorp)", "When the lime ! flashes in the middle of the screen, park the bar still on the fish so it stays in the bar through the laser strike (+10% progress).",
+            "off", Kind.CHOICE, listOf("off" to "Off", "on" to "On")),
         Field("noteChase", "Notes", "Catch falling notes", "Pinion Aria-style rods: catch the ♪ notes falling onto the bar.",
             "off", Kind.CHOICE, listOf("off" to "Off", "on" to "On"), basic = true),
         Field("noteChaseFrom", "Notes", "Start chasing a note at", "How far a note must have fallen (0 = top of search area, 1 = bar) before the bar leaves the fish for it.", "0.3", Kind.DECIMAL),
@@ -196,7 +200,7 @@ object Settings {
         // check so it stays within the bar's height (2026-12-02 screenshots, calib/rods/).
         "Blade Of Glorp" to mapOf("rodNames" to "Blade Of Glorp", "reelY" to "0.833", "barMode" to "edges",
             "barEdgeColor" to "41361E:14, B9EB76:32", "fishColors" to "28312D:7, 566B3C:16",
-            "fishCheckUp" to "0.012", "fishCheckDown" to "0.012", "fishRim" to "280") + DEFAULT_REEL,
+            "fishCheckUp" to "0.012", "fishCheckDown" to "0.012", "fishRim" to "280", "laserPark" to "on") + DEFAULT_REEL,
         // Bright rainbow bar on a lighter-than-usual track (needs a higher brightness cut), fish = a purple
         // sword (2026-12-02 screenshot, calib/rods/).
         // Two skins, one config (the hotbar name is the same): Default skin = near-white bar on a LIGHT track,
@@ -361,7 +365,13 @@ object Settings {
                 // OCR makes small mistakes ("Halibut LHarpoon", live 2026-12-03, which switched to Default):
                 // also accept the name with up to 1 wrong/missing/extra letter per 7.
                 val fuzzy = key.length >= 7 && approxContains(text, key, key.length / 7)
-                if (text.contains(key) || byWords || fuzzy) { best = n; bestLen = key.length }
+                // Word by word: each word of 4+ letters may be 1 letter off ("Blade Of ao Slorp", live
+                // 2026-12-04: one wrong letter in a short word is more than the per-7 rule allows).
+                val byFuzzyWords = keyWords.any { it.length >= 4 } && keyWords.all { kw ->
+                    if (kw.length < 4) words.any { it.startsWith(kw) }
+                    else words.any { abs(it.length - kw.length) <= 1 && approxContains(it, kw, 1) }
+                }
+                if (text.contains(key) || byWords || fuzzy || byFuzzyWords) { best = n; bestLen = key.length }
             }
         }
         return best
@@ -385,6 +395,16 @@ object Settings {
         val v2 = File(dir, ".configs_v2")
         if (v2.exists()) {
             if (!configFile(ctx, DEFAULT_CONFIG).exists()) writeConfig(ctx, DEFAULT_CONFIG, presetValues(DEFAULT_CONFIG))
+            // v20: Blade Of Glorp parks the bar during its laser warning (video + wiki 2026-12-04).
+            val v20 = File(dir, ".configs_v20")
+            if (!v20.exists()) {
+                if (configFile(ctx, "Blade Of Glorp").exists()) {
+                    val cur = readConfig(ctx, "Blade Of Glorp").toMutableMap()
+                    // new setting: nobody can have chosen it yet (readConfig fills in "off")
+                    if (cur["laserPark"] != "on") { cur["laserPark"] = "on"; writeConfig(ctx, "Blade Of Glorp", cur) }
+                }
+                v20.writeText("1")
+            }
             // v19: the Tryhard config gets its rod name (Tryhard Rod), so auto-pick can choose it.
             val v19 = File(dir, ".configs_v19")
             if (!v19.exists()) {
@@ -575,6 +595,7 @@ object Settings {
         File(dir, ".configs_v17").writeText("1")
         File(dir, ".configs_v18").writeText("1")
         File(dir, ".configs_v19").writeText("1")
+        File(dir, ".configs_v20").writeText("1")
     }
 
     private fun parseColors(v: String): List<Pair<Int, Int>> = v.split(",").mapNotNull { part ->
@@ -632,6 +653,7 @@ object Settings {
     val lostMs get() = l("lostMs")
     val afterCatchMs get() = l("afterCatchMs")
     val noteChase get() = text("noteChase") == "on"
+    val laserPark get() = text("laserPark") == "on"
     val noteColors get() = parseColors(text("noteColors"))
     val noteMemoryMs get() = l("noteMemoryMs")
     val noteChaseFrom get() = f("noteChaseFrom")

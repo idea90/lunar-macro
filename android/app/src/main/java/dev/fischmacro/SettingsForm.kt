@@ -254,7 +254,7 @@ object SettingsForm {
             })
 
             p.addView(ui.groupHeader("Your configs"))
-            profileList = ui.card()
+            profileList = LinearLayout(ctx).apply { orientation = LinearLayout.VERTICAL }
             p.addView(profileList)
 
             p.addView(ui.groupHeader("New config"))
@@ -310,56 +310,68 @@ object SettingsForm {
                 if (all.isEmpty()) "No configs yet" else "Nothing matches \"$q\"", 13f, MUTED).apply {
                 setPadding(px(16f), px(16f), px(16f), px(16f))
             })
-            for (name in shown.take(200)) with(ui) { profileList.addRow(configRow(name, name == active)) }
+            // gallery: 2 cards per row
+            shown.take(200).chunked(2).forEachIndexed { i, pair ->
+                profileList.addView(LinearLayout(ctx).apply {
+                    orientation = LinearLayout.HORIZONTAL
+                    pair.forEachIndexed { j, name ->
+                        addView(configCard(name, name == active), LinearLayout.LayoutParams(0, WRAP, 1f).apply { if (j == 0) marginEnd = px(10f) })
+                    }
+                    if (pair.size == 1) addView(View(ctx), LinearLayout.LayoutParams(0, 0, 1f))
+                }, LinearLayout.LayoutParams(MATCH, WRAP).apply { if (i > 0) topMargin = px(10f) })
+            }
         }
 
-        fun configRow(name: String, isActive: Boolean) = LinearLayout(ctx).apply {
-            orientation = LinearLayout.HORIZONTAL
-            gravity = Gravity.CENTER_VERTICAL
-            setPadding(px(14f), px(10f), px(10f), px(10f))
-            background = ui.pressable(Color.TRANSPARENT, 16f)
+        /** Gallery card: the rod's minigame tile on top (3:1, full width), name + minigame below. */
+        fun configCard(name: String, isActive: Boolean) = LinearLayout(ctx).apply {
+            orientation = LinearLayout.VERTICAL
+            background = ui.pressable(CARD, 16f)
+            // the edge is drawn on top so the tile can't cover it; active = 2 px silver outline
+            foreground = ui.rounded(Color.TRANSPARENT, 16f).apply { setStroke(px(if (isActive) 2f else 1f), if (isActive) ACCENT else Ui.STROKE) }
+            clipToOutline = true
             setOnClickListener { if (!isActive) switchTo(name) }
-            // The rod's picture (res/drawable-nodpi/rod_<config name>.webp, from the item images in art/rods/);
-            // configs without one (custom ones, Tryhard) get their first letter.
+            // The tile: res/drawable-nodpi/rod_<config name>.webp, crops of the user's own screenshots (sources in
+            // art/tiles/); configs without one (custom ones) get their first letter.
             val preview = ctx.resources.getIdentifier("rod_" + name.lowercase().replace(Regex("[^a-z0-9]+"), "_").trim('_'),
                 "drawable", ctx.packageName)
-            if (preview != 0) addView(android.widget.ImageView(ctx).apply {
-                setImageResource(preview)
-                scaleType = android.widget.ImageView.ScaleType.FIT_CENTER
-                setPadding(px(3f), px(3f), px(3f), px(3f))
-                // active = silver outline around the tile
-                background = ui.rounded(FIELD, 13f, if (isActive) ACCENT else null).apply { if (isActive) setStroke(px(2f), ACCENT) }
-            }, LinearLayout.LayoutParams(px(46f), px(46f)).apply { marginEnd = px(12f) })
-            else addView(ui.text(name.take(1).uppercase(), 15f, if (isActive) Ui.ON_ACCENT else TEXT, MEDIUM).apply {
-                gravity = Gravity.CENTER
-                background = ui.rounded(if (isActive) ACCENT else FIELD, 13f)
-            }, LinearLayout.LayoutParams(px(46f), px(46f)).apply { marginEnd = px(12f) })
-            addView(LinearLayout(ctx).apply {
-                orientation = LinearLayout.VERTICAL
-                addView(ui.text(name, 15f, TEXT, MEDIUM).apply { maxLines = 1; ellipsize = TextUtils.TruncateAt.END })
-                val mg = minigameCache.getOrPut(name) { Settings.configMinigame(ctx, name) }
-                val tags = listOfNotNull(mg, if (Settings.isDefaultConfig(name)) "Built-in" else null).joinToString(" · ")
-                addView(ui.text(tags, 12f, MUTED).apply { maxLines = 1; ellipsize = TextUtils.TruncateAt.END })
-            }, LinearLayout.LayoutParams(0, WRAP, 1f))
-            if (isActive) addView(ui.text("Active", 12f, GOOD, MEDIUM).apply {
-                background = ui.rounded(Color.argb(36, Color.red(GOOD), Color.green(GOOD), Color.blue(GOOD)), 10f)
-                setPadding(px(10f), px(4f), px(10f), px(4f))
-            })
-            else if (!Settings.isDefaultConfig(name)) {
-                val confirming = pendingDelete == name
-                addView(ui.text(if (confirming) "Delete?" else "", 12.5f, Color.WHITE, MEDIUM).apply {
-                    gravity = Gravity.CENTER
-                    if (!confirming) setCompoundDrawablesRelative(
-                        ui.tinted(R.drawable.ic_close, MUTED).apply { setBounds(0, 0, px(16f), px(16f)) }, null, null, null)
-                    background = if (confirming) ui.pressable(BAD, 14f) else ui.pressable(Color.TRANSPARENT, 14f)
-                    setPadding(px(10f), px(6f), px(10f), px(6f))
-                    setOnClickListener {
-                        if (!confirming) pendingDelete = name
-                        else { Settings.deleteProfile(ctx, name); pendingDelete = null; minigameCache.remove(name); toast("Deleted \"$name\"") }
-                        refreshConfigs()
-                    }
-                })
+            val tile: View = if (preview != 0) object : android.widget.ImageView(ctx) {
+                override fun onMeasure(w: Int, h: Int) { super.onMeasure(w, h); setMeasuredDimension(measuredWidth, measuredWidth / 3) }
+            }.apply { setImageResource(preview); scaleType = android.widget.ImageView.ScaleType.CENTER_CROP }
+            else object : TextView(ctx) {
+                override fun onMeasure(w: Int, h: Int) { super.onMeasure(w, h); setMeasuredDimension(measuredWidth, measuredWidth / 3) }
+            }.apply {
+                text = name.take(1).uppercase(); textSize = 20f; setTextColor(SUB); typeface = MEDIUM
+                gravity = Gravity.CENTER; setBackgroundColor(FIELD)
             }
+            addView(tile, LinearLayout.LayoutParams(MATCH, WRAP))
+            addView(LinearLayout(ctx).apply {
+                orientation = LinearLayout.HORIZONTAL
+                gravity = Gravity.CENTER_VERTICAL
+                setPadding(px(11f), px(8f), px(4f), px(9f))
+                addView(LinearLayout(ctx).apply {
+                    orientation = LinearLayout.VERTICAL
+                    addView(ui.text(name, 14f, TEXT, MEDIUM).apply { maxLines = 1; ellipsize = TextUtils.TruncateAt.END })
+                    val mg = minigameCache.getOrPut(name) { Settings.configMinigame(ctx, name) }
+                    val tag = if (isActive) "Active" else listOfNotNull(mg, if (Settings.isDefaultConfig(name)) "Built-in" else null).joinToString(" · ")
+                    addView(ui.text(tag, 11.5f, if (isActive) GOOD else MUTED, if (isActive) MEDIUM else Typeface.DEFAULT).apply {
+                        maxLines = 1; ellipsize = TextUtils.TruncateAt.END })
+                }, LinearLayout.LayoutParams(0, WRAP, 1f))
+                if (!isActive && !Settings.isDefaultConfig(name)) {
+                    val confirming = pendingDelete == name
+                    addView(ui.text(if (confirming) "Delete?" else "", 12f, Color.WHITE, MEDIUM).apply {
+                        gravity = Gravity.CENTER
+                        if (!confirming) setCompoundDrawablesRelative(
+                            ui.tinted(R.drawable.ic_close, MUTED).apply { setBounds(0, 0, px(15f), px(15f)) }, null, null, null)
+                        background = if (confirming) ui.pressable(BAD, 12f) else ui.pressable(Color.TRANSPARENT, 12f)
+                        setPadding(px(8f), px(6f), px(8f), px(6f))
+                        setOnClickListener {
+                            if (!confirming) pendingDelete = name
+                            else { Settings.deleteProfile(ctx, name); pendingDelete = null; minigameCache.remove(name); toast("Deleted \"$name\"") }
+                            refreshConfigs()
+                        }
+                    })
+                }
+            })
         }
 
         fun switchTo(name: String) {

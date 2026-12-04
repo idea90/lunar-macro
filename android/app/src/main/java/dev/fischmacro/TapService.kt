@@ -287,15 +287,22 @@ class TapService : AccessibilityService() {
     private fun onButtonClick() {
         val m = MacroService.instance
         if (m == null) {
-            // Need screen-recording consent first; this activity asks, then starts the macro.
-            startActivity(Intent(this, ProjectionActivity::class.java)
-                .addFlags(Intent.FLAG_ACTIVITY_NEW_TASK))
-            statusText.text = "Allow recording…"
+            // Screen share is allowed in the app (not over the game): open it there.
+            startActivity(Intent(this, MainActivity::class.java)
+                .addFlags(Intent.FLAG_ACTIVITY_NEW_TASK or Intent.FLAG_ACTIVITY_SINGLE_TOP))
+            android.widget.Toast.makeText(this, "Allow screen share here, then tap ▶ in Fisch", android.widget.Toast.LENGTH_LONG).show()
+            statusText.text = "Allow in app"
         } else {
             m.paused = !m.paused
             statusText.text = if (m.paused) "Paused" else "Running"
         }
         refreshButton()
+    }
+
+    /** ✕ on the bar: end the screen share (stops the macro) and hide the overlay. */
+    private fun closeAndStop() {
+        if (MacroService.instance != null) onButtonLongPress()
+        setOverlayVisible(false)
     }
 
     private fun onButtonLongPress() {
@@ -333,25 +340,21 @@ class TapService : AccessibilityService() {
             gravity = Gravity.CENTER
             background = withIcon(circle(Color.argb(40, 255, 255, 255)), R.drawable.ic_gear, Color.rgb(225, 227, 231), 6)
         }
-        // Vertical bar:  ( ▶ )  /  ● status  /  ( ⚙ )
-        statusText.visibility = View.GONE   // status shows as the dot colour; full text lives in the app
-        profileText.visibility = View.GONE  // no rod/config name on the bar
-        val info = LinearLayout(this).apply {
-            orientation = LinearLayout.VERTICAL
-            gravity = Gravity.CENTER_HORIZONTAL
-            setPadding(0, px(7f), 0, px(7f))
-            addView(statusDot, LinearLayout.LayoutParams(px(7f), px(7f)))
-            addView(statusText)
-            addView(profileText)
+        // ✕: hide the overlay and end the screen share in one tap.
+        val close = TextView(this).apply {
+            gravity = Gravity.CENTER
+            background = withIcon(circle(Color.argb(40, 255, 255, 255)), R.drawable.ic_close, Color.rgb(225, 227, 231), 7)
         }
+        // Vertical bar:  ( ▶ )  /  ( ⚙ )  /  ( ✕ ). The status dot was removed (2026-12-04): ▶/❚❚ shows the state.
+        // statusDot / statusText / profileText are still updated but no longer shown (the app shows the status).
         val bar = LinearLayout(this).apply {
             orientation = LinearLayout.VERTICAL
             gravity = Gravity.CENTER_HORIZONTAL
             setPadding(px(4f), px(4f), px(4f), px(4f))
             background = nightPanel(18 * dp)
             addView(button, LinearLayout.LayoutParams(px(28f), px(28f)))
-            addView(info, LinearLayout.LayoutParams(px(28f), WRAP))
-            addView(gear, LinearLayout.LayoutParams(px(28f), px(28f)))
+            addView(gear, LinearLayout.LayoutParams(px(28f), px(28f)).apply { topMargin = px(6f) })
+            addView(close, LinearLayout.LayoutParams(px(28f), px(28f)).apply { topMargin = px(6f) })
         }
         // Default spot: hugging the left edge, a bit down from the top (clear of Roblox's top-left
         // buttons, and above the camera hole in landscape).
@@ -363,8 +366,8 @@ class TapService : AccessibilityService() {
                 layoutInDisplayCutoutMode = WindowManager.LayoutParams.LAYOUT_IN_DISPLAY_CUTOUT_MODE_SHORT_EDGES
         }
         makeDraggable(button, params, bar, onTap = ::onButtonClick, onLongPress = ::onButtonLongPress)
-        makeDraggable(info, params, bar, onTap = ::onButtonClick, onLongPress = null)
         makeDraggable(gear, params, bar, onTap = ::openSettingsPanel, onLongPress = { setOverlayVisible(false) })
+        makeDraggable(close, params, bar, onTap = ::closeAndStop, onLongPress = null)
         wm.addView(bar, params)
         overlay = bar
         bar.viewTreeObserver.addOnGlobalLayoutListener { updateOverlayBounds() }

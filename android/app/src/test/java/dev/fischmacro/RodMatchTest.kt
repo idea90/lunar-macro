@@ -30,11 +30,17 @@ class RodMatchTest {
         assertEquals("Halibut Harpoon", pick("Śtarforged Spirit Halibut LHarpoon"))
         assertEquals("Halibut Harpoon", pick("Starforged Spirit Halbut Harpoon"))
         assertEquals("Blade Of Glorp", pick("Blade 0f Glorp"))
+        // live 2026-12-04: these garbles dropped the config to Default for a whole round
+        assertEquals("Blade Of Glorp", pick("Šcavenger Sea Prince Blade Of ao Slorp"))
+        assertEquals("Blade Of Glorp", pick("Šcavenger Sea Prince Blade Of o Glorp"))
     }
 
     @Test fun otherRodsDontMatch() {
         assertNull(pick("Stable Reinforced Crystal Crasher"))
         assertNull(pick("Equipment Bag"))
         assertNull(pick("Sundial Totem"))
+        // the rest of the user's hotbar (video 2026-12-04), against the looser word-by-word match
+        for (item in listOf("Magic Mirror", "Mystic Mirror", "Velocity Coil", "Wings of Harmony", "Tidebreaker",
+                "Scavenger Sea Prince", "Stable Reinforced", "Crystal Crasher")) assertNull(item, pick(item))
     }
 }

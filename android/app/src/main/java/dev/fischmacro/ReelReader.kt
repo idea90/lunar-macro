@@ -24,6 +24,46 @@ object ReelReader {
         return readAt(f, xs, xe, Settings.reelY) ?: if (alt > 0f) readAt(f, xs, xe, alt) else null
     }
 
+    /** Last fish per track (keyed by the track's left end, so the two-bar minigame keeps two). */
+    private val lastFish = HashMap<Int, Float>()
+
+    /** Forget the last fish (call at the start of every reel). */
+    fun resetFish() = lastFish.clear()
+
+    /**
+     * The fish's x from its candidate pixels [xs] on row [y]. One spot = its centre (as before). Several
+     * spots used to be AVERAGED, which put the "fish" between the real line and e.g. dark rock seen through
+     * Blade Of Glorp's see-through track (log 2026-12-04: readings 0.42-0.53 with the real fish still at
+     * 0.608 and rock at 0.346). Now: the spot within [Config.FISH_NEAR] of the last fish, else the one most
+     * like a fish line - tall (it sticks out above and below the bar) and thin.
+     */
+    internal fun pickFish(f: Pixels, y: Int, xs: List<Int>, key: Int): Float? {
+        if (xs.isEmpty()) return null
+        val gap = maxOf(2, Math.round(f.w / 2424f * 6))
+        val runs = ArrayList<IntRange>()
+        var a = xs[0]; var b = xs[0]
+        for (k in 1 until xs.size) { if (xs[k] - b <= gap) b = xs[k] else { runs += a..b; a = xs[k]; b = xs[k] } }
+        runs += a..b
+        fun centre(r: IntRange) = xs.filter { it in r }.let { it.sum().toFloat() / it.size / f.w }
+        val pick = if (runs.size == 1) runs[0] else {
+            val last = lastFish[key]
+            val near = last?.let { l -> runs.minByOrNull { abs(centre(it) - l) }?.takeIf { abs(centre(it) - l) <= Config.FISH_NEAR } }
+            near ?: runs.maxByOrNull { r -> lineHeight(f, (r.first + r.last) / 2, y) - (r.last - r.first + 1) }!!
+        }
+        return centre(pick).also { lastFish[key] = it }
+    }
+
+    /** How many rows the fish colours run up and down from ([x], [y]) (gaps of 2 px allowed, capped). */
+    private fun lineHeight(f: Pixels, x: Int, y: Int): Int {
+        val fishColors = Settings.fishColors
+        fun isFish(yy: Int) = yy in 0 until f.h && fishColors.any { (col, tol) -> matches(f.pixel(x, yy), col, tol) }
+        val cap = (0.06f * f.h).toInt()
+        fun reach(dir: Int): Int { var d = 0; var miss = 0; var k = 1
+            while (k <= cap) { if (isFish(y + dir * k)) { d = k; miss = 0 } else if (++miss > 2) break; k++ }
+            return d }
+        return reach(-1) + reach(1) + 1
+    }
+
     /** The row (screen fraction) the last successful [read] used. BarTracker scores boxes on it. */
     @Volatile var lastRowY = 0f; private set
 
@@ -46,7 +86,7 @@ object ReelReader {
         val byDark = Settings.barByDark
         val edgeColors = Settings.barEdgeColor
         var edgeMin = Int.MAX_VALUE; var edgeMax = -1; var edgeN = 0
-        var fishSum = 0L; var fishN = 0; var barSum = 0L; var barN = 0
+        var fishN = 0; var barSum = 0L; var barN = 0
         val runGap = (Config.REEL_RUN_GAP * f.w).toInt()
         val fishRim = Settings.fishRim
         val fishXs = ArrayList<Int>()
@@ -56,7 +96,7 @@ object ReelReader {
         for (x in x0..x1) {
             val c = f.pixel(x, y)
             if (tall[x - x0]) {
-                fishSum += x; fishN++; if (fishRim > 0) fishXs += x
+                fishN++; fishXs += x
                 // A fish inside the bar is part of the bar's run (a wide fish, like Castbound's sword,
                 // would otherwise split the bar in two).
                 if (runStart >= 0 && x - runLast <= runGap) {
@@ -81,15 +121,16 @@ object ReelReader {
         if (byEdges) {
             // Bar = between its two glowing edges (works even when the bar's inside goes dark).
             if (fishN == 0 || edgeN < 4 || edgeMax - edgeMin < Config.BAR_MIN_WIDTH * f.w) return null
-            return Reel(fishSum.toFloat() / fishN / f.w, (edgeMin + edgeMax) / 2f / f.w,
+            return Reel(pickFish(f, y, fishXs, x0)!!, (edgeMin + edgeMax) / 2f / f.w,
                 (edgeMax - edgeMin).toFloat() / f.w)
         }
         // fishRim only runs in brightness mode: the edges-mode return above comes first. So Glorp (edges
         // mode) never used it. Running it there too dropped the real fish in ~9% of glorp1.mp4 frames
         // (2026-12-02, compressed half-res video), so it stays off until checked on full-res recordings.
+        var fishPx: List<Int> = fishXs
         if (fishRim > 0 && fishXs.isNotEmpty()) {
-            val kept = rimKeep(f, y, fishXs, fishRim)
-            fishSum = kept.sum().toLong(); fishN = kept.size
+            fishPx = rimKeep(f, y, fishXs, fishRim)
+            fishN = fishPx.size
         }
         if (fishN == 0 || barN < Config.BAR_MIN_WIDTH * f.w) return null
         // The real bar is ONE solid light run with the dark track around it. Scattered bright
@@ -106,7 +147,7 @@ object ReelReader {
         }
         val darkShare = Settings.trackDarkShare                  // per config; 0 = off (light tracks)
         if (rest > 0 && darkShare > 0f && restDark.toFloat() / rest < darkShare) return null
-        return Reel(fishSum.toFloat() / fishN / f.w, (bestStart + bestEnd) / 2f / f.w, (bestEnd - bestStart).toFloat() / f.w)
+        return Reel(pickFish(f, y, fishPx, x0)!!, (bestStart + bestEnd) / 2f / f.w, (bestEnd - bestStart).toFloat() / f.w)
     }
 
     /**
@@ -196,7 +237,7 @@ object ReelReader {
         val tall = tallFish(f, y, x0, x1)
         var xsList: List<Int> = (x0..x1).filter { tall[it - x0] }
         if (Settings.fishRim > 0 && !Settings.barByEdges) xsList = rimKeep(f, y, xsList, Settings.fishRim)   // same as classic
-        return if (xsList.isEmpty()) null else xsList.sum().toFloat() / xsList.size / f.w
+        return pickFish(f, y, xsList, x0)
     }
 
     /** Bright bars (white, blue...) by brightness; red bars (Tryhard) by how red they are. */

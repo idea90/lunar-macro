@@ -34,6 +34,11 @@ class BarTracker(private val xs: Float, private val xe: Float, private val accel
     private val recent = ArrayDeque<Pair<Long, Float>>()     // last accepted (time, bar), for the speed
     private var prevLum: IntArray? = null; private var prevX0 = 0
 
+    /** Blade Of Glorp's laser strike (LaserWatch): the bar shrinks to ~1/3 for ~0.3 s and the beam can wash it
+     *  out, so coast on the prediction for up to [gapMs] and don't let those readings change the locked width. */
+    var gapMs = GAP_MS
+    var freezeWidth = false
+
     /** For the log: where the reading came from, its score and the press check. */
     var info = ""; private set
 
@@ -52,7 +57,7 @@ class BarTracker(private val xs: Float, private val xe: Float, private val accel
         var src: String; var score = 0f
         val out: ReelReader.Reel?
 
-        val following = goodNs != 0L && nowNs - goodNs <= GAP_MS * 1_000_000L
+        val following = goodNs != 0L && nowNs - goodNs <= gapMs * 1_000_000L
         val pred = if (following) predict(dt, nowNs) else Float.NaN
         // Position only: the width really changes (the bar grows in at round start), and rejecting on
         // width threw away good readings in 2-60% of logged frames.
@@ -74,7 +79,7 @@ class BarTracker(private val xs: Float, private val xe: Float, private val accel
             src = if (out != null) "find-box" else "none"; score = best?.second ?: 0f
         } else { out = null; src = "none" }
 
-        if (out != null && src != "pred") accept(out, nowNs, src == "classic" || src == "find")
+        if (out != null && src != "pred") accept(out, nowNs, (src == "classic" || src == "find") && !freezeWidth)
         else if (out != null) { bar = out.bar; vel = predVel }     // keep coasting on the prediction
         if (out != null) fish = out.fish
         row.keep()
@@ -103,7 +108,7 @@ class BarTracker(private val xs: Float, private val xe: Float, private val accel
     private fun holdAt(t: Long): Boolean { var h = holds.first().second; for ((ti, hi) in holds) { if (ti > t) break; h = hi }; return h }
 
     private fun accept(r: ReelReader.Reel, nowNs: Long, fromClassic: Boolean) {
-        if (goodNs == 0L || nowNs - goodNs > GAP_MS * 1_000_000L) recent.clear()   // searching afresh
+        if (goodNs == 0L || nowNs - goodNs > gapMs * 1_000_000L) recent.clear()   // searching afresh
         recent.addLast(nowNs to r.bar); if (recent.size > 4) recent.removeFirst()
         // Speed = slope over accepted readings only. (Measuring against a predicted position after a gap
         // gave speed spikes that made the next prediction miss: a loop of rejected good readings.)
