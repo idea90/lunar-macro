@@ -80,6 +80,9 @@ object Settings {
             "hold", Kind.CHOICE, listOf("hold" to "Hold & release", "pulse" to "Steady pulses"), basic = true),
         Field("pulseKp", "Reel control", "Pulse: pull to fish", "Steady pulses only: how hard the bar is pulled toward the fish. Higher = follows closer, too high = wobbles.", "20", Kind.DECIMAL),
         Field("pulseKd", "Reel control", "Pulse: braking", "Steady pulses only: how much bar speed is damped. Raise if it wobbles, lower if it's slow to follow.", "6", Kind.DECIMAL),
+        Field("inputBonus", "Reel control", "Fast taps on the fish (Requiem)", "Requiem: every press and release while the fish is on the bar gives +5% progress. On = while the fish is inside the bar, switch press/release every few ms (below) instead of slow pulses.",
+            "off", Kind.CHOICE, listOf("off" to "Off", "on" to "On")),
+        Field("inputBonusMs", "Reel control", "Fast taps: press/release length (ms)", "With fast taps on: how long each press and each release lasts while the fish is in the bar. Lower = more +5% bonuses, if the game counts them.", "50", Kind.NUMBER),
         Field("pulseMinMs", "Reel control", "Pulse: shortest press (ms)", "Steady pulses only: shortest hold or release. Raise if the game misses short taps.", "50", Kind.NUMBER),
         Field("velSmooth", "Reel control", "Speed smoothing", "0-1. Higher reacts faster to the bar changing speed.", "0.5", Kind.DECIMAL),
         Field("bias", "Reel control", "Aim offset", "Aim this far right (+) or left (-) of the bar centre.", "0", Kind.DECIMAL),
@@ -209,6 +212,10 @@ object Settings {
         // Bright pink-white bar on a dark track, solid pink fish line (232,193,209) over and around it; read on
         // the bar's middle row (bar rows ~878-926); the line ends ~933, so the fish check reaches 27 px down (not 40).
         // Screenshot 2026-12-04.
+        // Bright teal-green bar on a dark track (30,43,37), dark teal fish line (~28,78,64; it doesn't match the
+        // track). Read on row 0.837; the line ends ~932, so the fish check reaches 27 px down. Screenshot 2026-12-04.
+        "Requiem" to mapOf("rodNames" to "Requiem", "fishColors" to "1C4E40:30", "reelY" to "0.837", "fishCheckDown" to "0.025",
+            "inputBonus" to "on", "inputBonusMs" to "225") + DEFAULT_REEL,
         "Fabulous Rod" to mapOf("rodNames" to "Fabulous Rod", "fishColors" to "E8C1D1:12", "reelY" to "0.833", "fishCheckDown" to "0.025") + DEFAULT_REEL,
         // Bar turns dim brown when the fish is outside it and lime when inside: found by either colour (edges
         // mode = extent of matching pixels). Fish core: dark over the track, olive over the bar. Short fish
@@ -339,6 +346,11 @@ object Settings {
 
     fun isDefaultConfig(name: String) = cleanName(name) == DEFAULT_CONFIG
 
+    /** Built-in configs whose special handling isn't settled yet (shown as "Experimental" in the gallery).
+     *  Requiem: the fast taps on the fish (wiki +5% per input) work, but the right speed is still open. */
+    private val EXPERIMENTAL = setOf("Requiem")
+    fun isExperimental(name: String) = cleanName(name) in EXPERIMENTAL
+
     // ---- auto-pick the config from the rod name in the hotbar (app-wide switch, on by default)
     private fun autoOffFile(ctx: Context) = File(baseDir(ctx), "auto_config_off.txt")
     fun autoConfig(ctx: Context) = !autoOffFile(ctx).exists()
@@ -415,6 +427,40 @@ object Settings {
         val v2 = File(dir, ".configs_v2")
         if (v2.exists()) {
             if (!configFile(ctx, DEFAULT_CONFIG).exists()) writeConfig(ctx, DEFAULT_CONFIG, presetValues(DEFAULT_CONFIG))
+            // v27: Requiem taps at the user's own rhythm (hand-played video 2026-12-04: hold ~210 ms, release
+            // ~240 ms, one tap per ~0.45 s) = 225 ms per press and release; only if still at 50 or 100.
+            val v27 = File(dir, ".configs_v27")
+            if (!v27.exists()) {
+                if (configFile(ctx, "Requiem").exists()) {
+                    val cur = readConfig(ctx, "Requiem").toMutableMap()
+                    if (cur["inputBonusMs"] == "50" || cur["inputBonusMs"] == "100") { cur["inputBonusMs"] = "225"; writeConfig(ctx, "Requiem", cur) }
+                }
+                v27.writeText("1")
+            }
+            // v26: Requiem's fast taps slowed to 100 ms (user: 50 ms was too fast), only if still at 50.
+            val v26 = File(dir, ".configs_v26")
+            if (!v26.exists()) {
+                if (configFile(ctx, "Requiem").exists()) {
+                    val cur = readConfig(ctx, "Requiem").toMutableMap()
+                    if (cur["inputBonusMs"] == "50") { cur["inputBonusMs"] = "100"; writeConfig(ctx, "Requiem", cur) }
+                }
+                v26.writeText("1")
+            }
+            // v25: Requiem gets fast taps on the fish (wiki: +5% progress per press/release start and end).
+            val v25 = File(dir, ".configs_v25")
+            if (!v25.exists()) {
+                if (configFile(ctx, "Requiem").exists()) {
+                    val cur = readConfig(ctx, "Requiem").toMutableMap()
+                    if (cur["inputBonus"] != "on") { cur["inputBonus"] = "on"; writeConfig(ctx, "Requiem", cur) }   // new setting
+                }
+                v25.writeText("1")
+            }
+            // v24: the Requiem config.
+            val v24 = File(dir, ".configs_v24")
+            if (!v24.exists()) {
+                if (!configFile(ctx, "Requiem").exists()) writeConfig(ctx, "Requiem", presetValues("Requiem"))
+                v24.writeText("1")
+            }
             // v23: the Fabulous Rod config.
             val v23 = File(dir, ".configs_v23")
             if (!v23.exists()) {
@@ -653,6 +699,10 @@ object Settings {
         File(dir, ".configs_v21").writeText("1")
         File(dir, ".configs_v22").writeText("1")
         File(dir, ".configs_v23").writeText("1")
+        File(dir, ".configs_v24").writeText("1")
+        File(dir, ".configs_v25").writeText("1")
+        File(dir, ".configs_v26").writeText("1")
+        File(dir, ".configs_v27").writeText("1")
     }
 
     private fun parseColors(v: String): List<Pair<Int, Int>> = v.split(",").mapNotNull { part ->
@@ -704,6 +754,8 @@ object Settings {
     val pulseKp get() = f("pulseKp")
     val pulseKd get() = f("pulseKd")
     val pulseMinMs get() = l("pulseMinMs")
+    val inputBonus get() = text("inputBonus") == "on"
+    val inputBonusMs get() = l("inputBonusMs")
     val bias get() = f("bias")
     val holdX get() = f("holdX")
     val holdY get() = f("holdY")

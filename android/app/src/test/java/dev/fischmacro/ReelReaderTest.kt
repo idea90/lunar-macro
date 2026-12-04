@@ -66,6 +66,9 @@ class ReelReaderTest {
     /** Fabulous Rod (2026-12-04): pink-white bar 984..1439 px, pink fish line at 1211. */
     @Test fun fabulous() = reel("fabulous_220032", "Fabulous Rod", 0.500f, 0.500f)
 
+    /** Requiem (2026-12-04): teal-green bar 923..1491 px, dark teal fish line at ~1211. */
+    @Test fun requiem() = reel("requiem_223525", "Requiem", 0.500f, 0.498f)
+
     @Test fun glorpScreenshotLime() = reel("glorp_175136", "Blade Of Glorp", 0.500f, 0.495f)
 
     /** Synthetic Glorp frame like the 2026-12-04 video: lime bar 0.55-0.675, thin tall fish line at 0.608,

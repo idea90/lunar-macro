@@ -352,7 +352,10 @@ object SettingsForm {
                     orientation = LinearLayout.VERTICAL
                     addView(ui.text(name, 14f, TEXT, MEDIUM).apply { maxLines = 1; ellipsize = TextUtils.TruncateAt.END })
                     val mg = minigameCache.getOrPut(name) { Settings.configMinigame(ctx, name) }
-                    val tag = if (isActive) "Active" else listOfNotNull(mg, if (Settings.isDefaultConfig(name)) "Built-in" else null).joinToString(" · ")
+                    val experimental = Settings.isExperimental(name)
+                    val tag = if (isActive) (if (experimental) "Active · Experimental" else "Active")
+                        else listOfNotNull(mg, if (Settings.isDefaultConfig(name)) "Built-in" else null,
+                            if (experimental) "Experimental" else null).joinToString(" · ")
                     addView(ui.text(tag, 11.5f, if (isActive) GOOD else MUTED, if (isActive) MEDIUM else Typeface.DEFAULT).apply {
                         maxLines = 1; ellipsize = TextUtils.TruncateAt.END })
                 }, LinearLayout.LayoutParams(0, WRAP, 1f))

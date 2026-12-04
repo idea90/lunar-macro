@@ -1046,7 +1046,9 @@ class MacroService : Service() {
                 val phase = laser?.phase ?: LaserWatch.Phase.NONE
                 if (phase != lastPhase) { Log.d(TAG, "laser: $phase"); lastPhase = phase }
                 val hold = if (pulse != null) pulse.step(now, barX, vel, fishX - Settings.bias, r.barWidth, bangHold,
-                    park = phase == LaserWatch.Phase.WARNING) else bangHold
+                    park = phase == LaserWatch.Phase.WARNING,
+                    // Requiem: each press/release with the fish on the bar = +5% progress -> switch fast there
+                    bonusMs = if (Settings.inputBonus && abs(e) < r.barWidth * 0.45f) Settings.inputBonusMs else 0L) else bangHold
                 t.setHolding(hold, Settings.holdX, Settings.holdY)
                 lastHold = hold
                 if (Config.REEL_DEBUG_LOG) Log.d(REEL_TAG,
@@ -1159,7 +1161,7 @@ class MacroService : Service() {
 
         /** [park] = Glorp's laser warning: damp harder and stay in hover, so the bar sits still on the fish. */
         fun step(now: Long, bar: Float, vel: Float, fish: Float, barW: Float, bangHold: Boolean,
-                 park: Boolean = false): Boolean {
+                 park: Boolean = false, bonusMs: Long = 0L): Boolean {
             val latNs = (lat * 1e9f).toLong()
             while (sent.size > 1 && sent[1].first < now - latNs - 50_000_000) sent.removeFirst()
             // Forward-predict over the presses still "in flight".
@@ -1187,6 +1189,14 @@ class MacroService : Service() {
                 duty = ((kp * e - kdNow * v + aRel) / (aHold + aRel)).coerceIn(0f, 1f)
                 acc = (acc + (duty - (if (out) 1f else 0f)) * frameDt).coerceIn(-0.025f, 0.025f)
                 acc > 0f
+            }
+            if (bonusMs > 0 && hover) {
+                // Fast taps (Requiem): press for duty*2*bonusMs, release for the rest, so ~1 switch per bonusMs
+                // while the hold/release balance still steers the bar.
+                val period = 2 * bonusMs * 1_000_000L
+                val len = if (out) (duty * period).toLong() else ((1f - duty) * period).toLong()
+                if (now - changedAt >= maxOf(len, Config.BONUS_MIN_MS * 1_000_000L)) { out = !out; changedAt = now; sent.addLast(now to out); acc = 0f }
+                return out
             }
             if (want != out && now - changedAt >= minNs) {
                 out = want; changedAt = now; sent.addLast(now to out)
