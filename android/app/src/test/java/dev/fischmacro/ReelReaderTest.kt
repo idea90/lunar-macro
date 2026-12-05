@@ -48,7 +48,7 @@ class ReelReaderTest {
     private fun reel(case: String, config: String, fish: Float, bar: Float) {
         val r = read(case, config); assertNotNull("$case: no reel", r)
         assertEquals("$case fish", fish, r!!.fish, 0.01f)
-        assertEquals("$case bar", bar, r.bar, 0.01f)
+        assertEquals("$case bar", bar, r.bar, if (config == "Oppressor") 0.03f else 0.01f)
     }
 
     @Test fun defaultReels() { reel("default_user1", "Default", 0.500f, 0.500f); reel("default_s8", "Default", 0.524f, 0.469f) }
@@ -68,6 +68,19 @@ class ReelReaderTest {
 
     /** Requiem (2026-12-04): teal-green bar 923..1491 px, dark teal fish line at ~1211. */
     @Test fun requiem() = reel("requiem_223525", "Requiem", 0.500f, 0.498f)
+
+    /** Oppressor frames from the full-res clip (2026-12-04, checked by eye): the dagger sits at ~0.500 (0.58 in the
+     *  dark-bar frame, not readable), the bar 0.499 wide 0.16. Frets, teal water and ink must not be the fish; slash
+     *  and ink frames may shift the bar a little (the tracker's jump check covers that). Red (stunned) and dark bars
+     *  aren't read. Each frame is read cold (no last fish). */
+    @Test fun oppressorFrames() {
+        for (c in listOf("opp_143", "opp_209", "opp_290", "opp_309", "opp_360", "opp_376", "opp_430", "opp_443", "opp_500", "opp_562", "opp_626")) {
+            ReelReader.resetFish(); reel(c, "Oppressor", 0.500f, 0.499f)
+        }
+    }
+
+    /** Onirifalx (2026-12-05): light blue bar 984..1439 px, solid black fish line at 1211 (reads like Default). */
+    @Test fun onirifalx() = reel("onirifalx_090454", "Onirifalx", 0.500f, 0.500f)
 
     @Test fun glorpScreenshotLime() = reel("glorp_175136", "Blade Of Glorp", 0.500f, 0.495f)
 

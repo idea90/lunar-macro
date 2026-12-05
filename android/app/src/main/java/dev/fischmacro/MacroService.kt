@@ -989,6 +989,10 @@ class MacroService : Service() {
         ReelReader.resetFish()
         // Blade Of Glorp: park the bar on the fish during the laser warning, ride out the strike.
         val laser = if (Settings.laserPark) LaserWatch() else null
+        // Oppressor: steer onto the projectile's marker and tap TAP HERE just before it lands.
+        val parry = if (Settings.parry) ParryWatch(Settings.parryDelayMs) else null
+        var parryTapNow = false
+        var holdBlockedUntil = 0L
         var lastPhase = LaserWatch.Phase.NONE
         var rec: ReelRecorder? = null; var recTried = false
         try {
@@ -998,9 +1002,12 @@ class MacroService : Service() {
                     if (!recTried) { recTried = true; rec = ReelRecorder.startIfOn(this, f.w, f.h) }
                     rec?.frame(f, frameNs, lastHold)
                     val strike = laser?.update(f, frameNs) == LaserWatch.Phase.STRIKE
+                    if (parry?.update(f, frameNs) == true) parryTapNow = true
+                    // Oppressor: around a projectile the bar turns dark (unreadable) - coast on the prediction.
+                    val parrying = parry?.active == true
                     tracker?.let {
-                        it.gapMs = if (strike) LaserWatch.GAP_MS else BarTracker.GAP_MS
-                        it.freezeWidth = strike
+                        it.gapMs = if (strike) LaserWatch.GAP_MS else if (parrying) ParryWatch.GAP_MS else BarTracker.GAP_MS
+                        it.freezeWidth = strike || parrying
                     }
                     val reel = if (tracker != null) tracker.update(f, frameNs, lastHold) else ReelReader.read(f)
                     Triple(reel, if (chaseNotes && reel != null) findNote(f, reel.fish, noteColors) else null,
@@ -1008,6 +1015,16 @@ class MacroService : Service() {
                 }?.getOrNull() ?: break
                 val now = System.nanoTime()
                 val r = r0
+                if (parryTapNow) {
+                    // One finger: let go, then one short tap inside TAP HERE (like the user: 85-115 ms, between presses).
+                    // Before the "no reading" skip: the bar turns dark (unreadable) right around a projectile.
+                    parryTapNow = false
+                    Log.d(TAG, "parry: tap (marker %.3f w %.3f)".format(parry?.target ?: -1f, parry?.markerW ?: 0f))
+                    t.setHolding(false, Settings.holdX, Settings.holdY)
+                    t.hold(ParryWatch.TAP_X, ParryWatch.TAP_Y, ParryWatch.TAP_MS)
+                    lastHold = false
+                    holdBlockedUntil = now + (ParryWatch.TAP_MS + 30) * 1_000_000L
+                }
                 if (r == null) {
                     // The hotbar is back = the reel closed: stop now, not "Reel over after" later (that wait
                     // is for gaps INSIDE a reel, when the hotbar stays hidden).
@@ -1033,7 +1050,7 @@ class MacroService : Service() {
                     if (fallen >= if (far) chaseFrom / 2 else chaseFrom) { lastNoteX = nx; lastNoteAt = now }
                 }
                 val chasing = chaseNotes && (now - lastNoteAt) / 1_000_000 <= noteMemory
-                val fishX = if (chasing) lastNoteX else r.fish
+                val fishX = parry?.target ?: if (chasing) lastNoteX else r.fish
                 val barX = r.bar
                 if (!prevBar.isNaN()) {
                     val dt = (now - prevT) / 1e9f
@@ -1046,16 +1063,19 @@ class MacroService : Service() {
                 val phase = laser?.phase ?: LaserWatch.Phase.NONE
                 if (phase != lastPhase) { Log.d(TAG, "laser: $phase"); lastPhase = phase }
                 val hold = if (pulse != null) pulse.step(now, barX, vel, fishX - Settings.bias, r.barWidth, bangHold,
-                    park = phase == LaserWatch.Phase.WARNING,
+                    park = phase == LaserWatch.Phase.WARNING || parry?.active == true,
                     // Requiem: each press/release with the fish on the bar = +5% progress -> switch fast there
                     bonusMs = if (Settings.inputBonus && abs(e) < r.barWidth * 0.45f) Settings.inputBonusMs else 0L) else bangHold
-                t.setHolding(hold, Settings.holdX, Settings.holdY)
-                lastHold = hold
+                if (now >= holdBlockedUntil) {
+                    t.setHolding(hold, Settings.holdX, Settings.holdY)
+                    lastHold = hold
+                }
                 if (Config.REEL_DEBUG_LOG) Log.d(REEL_TAG,
                     "fish=%.3f note=%s bar=%.3f w=%.3f vel=%.3f e=%.3f hold=%b%s".format(
                         r.fish, noteX?.let { "%.3f@%.2f".format(it.first, it.second) } ?: "-", barX, r.barWidth, vel, e, hold,
                         (pulse?.let { " mode=${if (it.hover) "hover" else "chase"} duty=%.2f".format(it.duty) } ?: "") +
                         (if (phase != LaserWatch.Phase.NONE) " laser=$phase" else "") +
+                        (if (parry?.active == true) " parry target=%.3f w=%.3f".format(parry.target ?: -1f, parry.markerW) else "") +
                         (tracker?.let { " " + it.info } ?: "")))
             }
         } finally {

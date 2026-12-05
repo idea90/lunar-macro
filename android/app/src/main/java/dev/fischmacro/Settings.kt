@@ -60,7 +60,7 @@ object Settings {
         Field("trackDark", "Reel bar", "Dark track share", "Brightness mode: this share of the track beside the bar must be clearly darker than the bar (stops text and scenery passing as a reel). 0 = off, for skins with a light track (Masterline Rod).", "0.7", Kind.DECIMAL),
         Field("dualTracks", "Reel bar", "Two-bar tracks", "Two bars minigame only: left track's ends, then the right track's (screen fractions, comma separated).", "0.122, 0.482, 0.518, 0.877", Kind.TEXT),
         Field("fishMode", "Reel bar", "Find the fish by", "Colour: a tall line in the fish colours (most rods). Stands out: whatever breaks the bar's smooth colour - Stellarwave's reel bar, whose fish is a see-through marker.",
-            "color", Kind.CHOICE, listOf("color" to "Colour", "contrast" to "Stands out")),
+            "color", Kind.CHOICE, listOf("color" to "Colour", "contrast" to "Stands out", "blade" to "Blade (Oppressor)")),
         Field("fishContrast", "Reel bar", "Fish stand-out strength", "Stands-out mode only: how different (R+G+B) from the bar around it the fish must be.", "150", Kind.NUMBER),
         Field("barMode", "Reel bar", "Find the bar by", "Brightness: bar is brighter than the track (most rods). Edges: bar has glowing edges in a set colour (Pinion Aria, whose bar goes darker than the track).",
             "brightness", Kind.CHOICE, listOf("brightness" to "Brightness", "edges" to "Glowing edges", "dark" to "Darkness")),
@@ -80,6 +80,9 @@ object Settings {
             "hold", Kind.CHOICE, listOf("hold" to "Hold & release", "pulse" to "Steady pulses"), basic = true),
         Field("pulseKp", "Reel control", "Pulse: pull to fish", "Steady pulses only: how hard the bar is pulled toward the fish. Higher = follows closer, too high = wobbles.", "20", Kind.DECIMAL),
         Field("pulseKd", "Reel control", "Pulse: braking", "Steady pulses only: how much bar speed is damped. Raise if it wobbles, lower if it's slow to follow.", "6", Kind.DECIMAL),
+        Field("parry", "Reel control", "Parry (Oppressor)", "Oppressor: when TAP HERE shows, steer the bar onto the projectile's landing marker and tap the box just before it lands (a miss costs control, progress and a 2 s stun).",
+            "off", Kind.CHOICE, listOf("off" to "Off", "on" to "On")),
+        Field("parryDelayMs", "Reel control", "Parry: extra wait (ms)", "The tap goes when the marker's brackets have closed on it (~0.1-0.4 s before it lands). Add a little if parries say MISS because the tap came too early.", "0", Kind.NUMBER),
         Field("inputBonus", "Reel control", "Fast taps on the fish (Requiem)", "Requiem: every press and release while the fish is on the bar gives +5% progress. On = while the fish is inside the bar, switch press/release every few ms (below) instead of slow pulses.",
             "off", Kind.CHOICE, listOf("off" to "Off", "on" to "On")),
         Field("inputBonusMs", "Reel control", "Fast taps: press/release length (ms)", "With fast taps on: how long each press and each release lasts while the fish is in the bar. Lower = more +5% bonuses, if the game counts them.", "50", Kind.NUMBER),
@@ -216,6 +219,17 @@ object Settings {
         // track). Read on row 0.837; the line ends ~932, so the fish check reaches 27 px down. Screenshot 2026-12-04.
         "Requiem" to mapOf("rodNames" to "Requiem", "fishColors" to "1C4E40:30", "reelY" to "0.837", "fishCheckDown" to "0.025",
             "inputBonus" to "on", "inputBonusMs" to "225") + DEFAULT_REEL,
+        // Guitar-neck track (black, light-grey frets brighter than the bar), grey metal bar (row 0.833, R+G+B ~400
+        // vs track 30-50), fish = a silver dagger the same grey as the bar inside it: fishMode=blade (the only thin
+        // thing that's blue-grey through the whole band from above the neck to below it; ReelReader.bladeFish).
+        // Wiki: bar 40%, 1.3x bar speed (normal physics x1.3, not measured). Parries: ParryWatch.
+        // Full-res hand-played clip tune/oppressor/opp_full.mp4, 2026-12-04.
+        "Oppressor" to mapOf("rodNames" to "Oppressor", "reelY" to "0.833", "fishColors" to "7D8C9B:35",
+            "fishCheckDown" to "0.025", "fishMode" to "blade", "reelStyle" to "pulse", "accelHold" to "0.61", "accelRelease" to "0.73",
+            "latency" to "0.10", "parry" to "on", "holdX" to "0.5", "holdY" to "0.62"),
+        // Light blue bar (179,221,245) on a dark track, solid black fish line: reads exactly like Default
+        // (screenshot 2026-12-05: fish 0.500, bar 0.500, w 0.188). Own config for its name and tile.
+        "Onirifalx" to mapOf("rodNames" to "Onirifalx") + DEFAULT_REEL,
         "Fabulous Rod" to mapOf("rodNames" to "Fabulous Rod", "fishColors" to "E8C1D1:12", "reelY" to "0.833", "fishCheckDown" to "0.025") + DEFAULT_REEL,
         // Bar turns dim brown when the fish is outside it and lime when inside: found by either colour (edges
         // mode = extent of matching pixels). Fish core: dark over the track, olive over the bar. Short fish
@@ -348,7 +362,7 @@ object Settings {
 
     /** Built-in configs whose special handling isn't settled yet (shown as "Experimental" in the gallery).
      *  Requiem: the fast taps on the fish (wiki +5% per input) work, but the right speed is still open. */
-    private val EXPERIMENTAL = setOf("Requiem")
+    private val EXPERIMENTAL = setOf("Requiem", "Oppressor")
     fun isExperimental(name: String) = cleanName(name) in EXPERIMENTAL
 
     // ---- auto-pick the config from the rod name in the hotbar (app-wide switch, on by default)
@@ -427,6 +441,37 @@ object Settings {
         val v2 = File(dir, ".configs_v2")
         if (v2.exists()) {
             if (!configFile(ctx, DEFAULT_CONFIG).exists()) writeConfig(ctx, DEFAULT_CONFIG, presetValues(DEFAULT_CONFIG))
+            // v31: the Onirifalx config.
+            val v31 = File(dir, ".configs_v31")
+            if (!v31.exists()) {
+                if (!configFile(ctx, "Onirifalx").exists()) writeConfig(ctx, "Onirifalx", presetValues("Onirifalx"))
+                v31.writeText("1")
+            }
+            // v30: (0.78, 0.88) didn't move the bar at all (live 2026-12-05: holds, bar still): press just below the
+            // TAP HERE box instead (it ends at y 0.52), only if still at the v29 spot.
+            val v30 = File(dir, ".configs_v30")
+            if (!v30.exists()) {
+                if (configFile(ctx, "Oppressor").exists()) {
+                    val cur = readConfig(ctx, "Oppressor").toMutableMap()
+                    if (cur["holdX"] == "0.78" && cur["holdY"] == "0.88") { cur["holdX"] = "0.5"; cur["holdY"] = "0.62"; writeConfig(ctx, "Oppressor", cur) }
+                }
+                v30.writeText("1")
+            }
+            // v29: Oppressor presses outside the TAP HERE box, only if still at the middle (now straight to v30's spot).
+            val v29 = File(dir, ".configs_v29")
+            if (!v29.exists()) {
+                if (configFile(ctx, "Oppressor").exists()) {
+                    val cur = readConfig(ctx, "Oppressor").toMutableMap()
+                    if (cur["holdX"] == "0.5" && cur["holdY"] == "0.5") { cur["holdX"] = "0.5"; cur["holdY"] = "0.62"; writeConfig(ctx, "Oppressor", cur) }
+                }
+                v29.writeText("1")
+            }
+            // v28: the Oppressor config (with parries).
+            val v28 = File(dir, ".configs_v28")
+            if (!v28.exists()) {
+                if (!configFile(ctx, "Oppressor").exists()) writeConfig(ctx, "Oppressor", presetValues("Oppressor"))
+                v28.writeText("1")
+            }
             // v27: Requiem taps at the user's own rhythm (hand-played video 2026-12-04: hold ~210 ms, release
             // ~240 ms, one tap per ~0.45 s) = 225 ms per press and release; only if still at 50 or 100.
             val v27 = File(dir, ".configs_v27")
@@ -703,6 +748,10 @@ object Settings {
         File(dir, ".configs_v25").writeText("1")
         File(dir, ".configs_v26").writeText("1")
         File(dir, ".configs_v27").writeText("1")
+        File(dir, ".configs_v28").writeText("1")
+        File(dir, ".configs_v29").writeText("1")
+        File(dir, ".configs_v30").writeText("1")
+        File(dir, ".configs_v31").writeText("1")
     }
 
     private fun parseColors(v: String): List<Pair<Int, Int>> = v.split(",").mapNotNull { part ->
@@ -743,6 +792,7 @@ object Settings {
     val reelYAlt get() = f("reelYAlt")
     val recordReels get() = text("recordReels") == "on"
     val fishByContrast get() = text("fishMode") == "contrast"
+    val fishByBlade get() = text("fishMode") == "blade"
     val fishContrast get() = l("fishContrast").toInt()
     val barEdgeColor get() = parseColors(text("barEdgeColor"))
     val barRedness get() = l("barRedness").toInt()
@@ -755,6 +805,8 @@ object Settings {
     val pulseKd get() = f("pulseKd")
     val pulseMinMs get() = l("pulseMinMs")
     val inputBonus get() = text("inputBonus") == "on"
+    val parry get() = text("parry") == "on"
+    val parryDelayMs get() = l("parryDelayMs")
     val inputBonusMs get() = l("inputBonusMs")
     val bias get() = f("bias")
     val holdX get() = f("holdX")

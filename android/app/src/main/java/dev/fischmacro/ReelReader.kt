@@ -201,11 +201,36 @@ object ReelReader {
      * necessarily the same one - e.g. Pinion Aria's line is a gradient).
      */
     internal fun tallFish(f: Pixels, y: Int, x0: Int, x1: Int): BooleanArray {
+        if (Settings.fishByBlade) return bladeFish(f, x0, x1)
         val yUp = (y - Settings.fishCheckUp * f.h).toInt().coerceIn(0, f.h - 1)
         val yDown = (y + Settings.fishCheckDown * f.h).toInt().coerceIn(0, f.h - 1)
         val fishColors = Settings.fishColors
         fun isFish(px: Int) = fishColors.any { (col, tol) -> matches(px, col, tol) }
         return BooleanArray(x1 - x0 + 1) { i -> val x = x0 + i; isFish(f.pixel(x, y)) && isFish(f.pixel(x, yUp)) && isFish(f.pixel(x, yDown)) }
+    }
+
+    /**
+     * Blade mode (Oppressor): the fish is a silver dagger as grey as the bar inside it, between frets that are
+     * greyer still. What only the dagger has: it runs unbroken through a tall band (rows BLADE_TOP..BLADE_BOTTOM,
+     * from above the guitar neck to below it) in its blue-grey (R+G+B 250-720, blue 5-75 over red, blue >= green;
+     * the teal water around is green > blue). A column counts if >= BLADE_SHARE of the band's rows are that colour.
+     * 12 full-res frames (2026-12-04): the dagger in all 12, one slash arc once as well (continuity picks the fish).
+     */
+    private fun bladeFish(f: Pixels, x0: Int, x1: Int): BooleanArray {
+        val top = (Config.BLADE_TOP * f.h).toInt().coerceIn(0, f.h - 1)
+        val bottom = (Config.BLADE_BOTTOM * f.h).toInt().coerceIn(0, f.h - 1)
+        return BooleanArray(x1 - x0 + 1) { i ->
+            val x = x0 + i
+            var n = 0; var ok = 0; var y = top
+            while (y <= bottom) {
+                val c = f.pixel(x, y)
+                val r = c shr 16 and 0xFF; val g = c shr 8 and 0xFF; val b = c and 0xFF
+                val lum = r + g + b
+                if (lum in 250..720 && b - r in 5..75 && b >= g) ok++
+                n++; y += 2
+            }
+            ok >= Config.BLADE_SHARE * n
+        }
     }
 
     /**

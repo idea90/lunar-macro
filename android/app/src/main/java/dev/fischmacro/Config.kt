@@ -19,6 +19,9 @@ object Config {
     const val HOTBAR_BACK = 8            // slot borders (of 9) that look like borders = hotbar showing = minigame over
     const val CAST_SETTLE_MS = 250L      // after the hotbar is back, before casting again
     const val AUTOPICK_MISSES = 2        // unmatched rod names in a row (same slot) before falling back to Default
+    const val BLADE_TOP = 0.787f         // fishMode=blade (Oppressor): the band the dagger runs through (rows 850..952 of 1080)
+    const val BLADE_BOTTOM = 0.881f
+    const val BLADE_SHARE = 0.75f        // share of the band's rows in the dagger's colour
     const val FISH_NEAR = 0.03f          // several fish candidates: keep the one this close to the last fish (fraction of width)
     const val FISH_RIM_MAX_WIDTH = 0.008f // fishRim: a fish line is at most this wide (fraction of width)
     const val WORKER_STOP_MS = 1500L
