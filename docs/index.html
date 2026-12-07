@@ -27,36 +27,18 @@
   </nav>
 </header>
 
-<!-- The night: sky, moon, stars, sea. Drawn here, no stock art. -->
+<!-- The hero: a field of glyphs that lights up around your pointer. -->
 <section class="night">
-  <canvas id="stars" aria-hidden="true"></canvas>
-  <div class="moon" aria-hidden="true"><i></i><i></i><i></i></div>
-  <div class="sea" aria-hidden="true"><div class="glint"></div></div>
-
+  <canvas id="matrix" aria-hidden="true"></canvas>
   <div class="hero">
     <div class="hero-copy">
       <p class="kicker">Lunar Macro · for Fisch on Android</p>
       <h1>Fish while<br><em>you sleep.</em></h1>
-      <p class="lead">It casts, taps SHAKE and plays the reel, right on your phone. Rhythm lanes, zodiac puzzles, laser warnings: the weird rods too. No root. No PC. Just the moon and a full bag.</p>
+      <p class="lead">It casts, taps SHAKE and plays the reel, right on your phone. Rhythm lanes, zodiac puzzles, laser warnings: the weird rods too. No root. No PC.</p>
       <div class="cta">
         <a class="btn btn-moon" href="https://github.com/idea90/lunar-macro/releases/latest">Download for Android</a>
         <a class="btn btn-ghost" href="#setup">Set it up in 4 steps</a>
       </div>
-    </div>
-
-    <!-- A tiny copy of the reel minigame. The bar chases the fish with short presses, like the real controller. -->
-    <div class="phone-wrap">
-      <div class="phone">
-        <div class="screen">
-          <div class="mini-bar" aria-hidden="true"><b>▶</b><b>⚙</b><b>✕</b></div>
-          <canvas id="reel" width="640" height="300" aria-label="Animated reel: the bar follows the fish"></canvas>
-          <div class="progress"><span id="prog"></span></div>
-        </div>
-      </div>
-      <div class="note n1"><span class="dot"></span>Perfect cast</div>
-      <div class="note n2"><span class="dot"></span>SHAKE tapped</div>
-      <div class="note n3"><span class="dot dot-moon"></span>Auto-picked: <strong>Pinion's Aria</strong></div>
-      <div class="note n4" id="caught"><span class="dot dot-gold"></span>Caught: <strong id="fishname">Bumpy Snailfish</strong></div>
     </div>
   </div>
 </section>
