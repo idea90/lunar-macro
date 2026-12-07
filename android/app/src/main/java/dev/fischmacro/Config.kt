@@ -16,6 +16,8 @@ object Config {
     const val QUICK_CAST_HOLD_MS = 300L  // quick cast: hold this long (a plain tap didn't cast)
     const val QUICK_CAST_WAIT_MS = 400L  // after the quick-cast hold, before checking the Power bar is gone (stuck touch)
     const val BONUS_MIN_MS = 25L         // Requiem fast taps: no press or release shorter than this
+    const val HOTBAR_BACK_FRAMES_READING = 6 // hotbar back this many frames ends a reel even if something still reads as a bar
+    const val REEL_MAX_MS = 90_000L      // no reel runs longer than this (safety net)
     const val HOTBAR_BACK = 8            // slot borders (of 9) that look like borders = hotbar showing = minigame over
     const val CAST_SETTLE_MS = 250L      // after the hotbar is back, before casting again
     const val AUTOPICK_MISSES = 2        // unmatched rod names in a row (same slot) before falling back to Default

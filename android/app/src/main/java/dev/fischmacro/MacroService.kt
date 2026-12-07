@@ -158,7 +158,7 @@ class MacroService : Service() {
 
     private fun findShakeHidden(f: Frame, skip: Pair<Float, Float>?): Pair<Float, Float>? {
         val hit = shakeDetector.findShakeHidden(f, skip)
-        if (hit != null) Log.d(TAG, shakeDetector.lastHidden ?: "hidden SHAKE")
+        if (hit != null) LogBook.d(TAG, shakeDetector.lastHidden ?: "hidden SHAKE")
         return hit
     }
 
@@ -205,7 +205,7 @@ class MacroService : Service() {
                 val rodInHand = sig != null
                 val switched = sig != null && lastSlotSig != null && sig.differsFrom(lastSlotSig!!)
                 if (!rodInHand || switched || roundsSinceRodCheck >= Config.ROD_CHECK_EVERY) {
-                    if (switched) Log.d(TAG, "hotbar slot changed: re-reading the rod")
+                    if (switched) LogBook.d(TAG, "hotbar slot changed: re-reading the rod")
                     if (!autoPickConfig()) ensureRodEquipped()
                     roundsSinceRodCheck = 0
                     lastSlotSig = withFrame { slotSignature(it) }?.getOrNull()
@@ -241,20 +241,20 @@ class MacroService : Service() {
      */
     private fun pauseCapture() {
         if (Settings.stopOnPause && !pausedForSettings && !armed) {
-            Log.d(TAG, "paused -> stopping screen recording")
+            LogBook.d(TAG, "paused -> stopping screen recording")
             status("Stopped")
             stopSelf()
             running = false
             return
         }
         status(when { armed -> "Ready - tap ▶"; pausedForSettings -> "Paused (settings)"; else -> "Paused" })
-        Log.d(TAG, "paused -> screen capture off")
+        LogBook.d(TAG, "paused -> screen capture off")
         display?.surface = null            // no more frames copied while paused
         while (running && paused) Thread.sleep(150)
         armed = false
         display?.surface = reader?.surface // resume capturing
         reader?.acquireLatestImage()?.close() // drop any stale frame from before the pause
-        Log.d(TAG, "resumed -> screen capture on")
+        LogBook.d(TAG, "resumed -> screen capture on")
     }
 
     /** A SHAKE was found in the current round (else, if no minigame came either, check touch works). */
@@ -336,7 +336,7 @@ class MacroService : Service() {
         repeat(3) {
             val state = withFrame { slotState(it, slot) }?.getOrNull() ?: return
             if (state != Slot.NOT_SELECTED) return  // already in hand, or hotbar not showing
-            Log.d(TAG, "equipping rod from slot $slot")
+            LogBook.d(TAG, "equipping rod from slot $slot")
             status("Equipping")
             val x = Config.HOTBAR_X0 + (slot - 1) * Config.HOTBAR_PITCH + Config.HOTBAR_SLOT_W / 2
             tapper().tap(x, Config.HOTBAR_TAP_Y)
@@ -375,19 +375,19 @@ class MacroService : Service() {
             com.google.android.gms.tasks.Tasks.await(
                 textReader.process(com.google.mlkit.vision.common.InputImage.fromBitmap(bmp, 0)),
                 2, java.util.concurrent.TimeUnit.SECONDS).text
-        }.getOrElse { Log.d(TAG, "rod name: couldn't read ($it)"); return true }.replace('\n', ' ').trim()
+        }.getOrElse { LogBook.d(TAG, "rod name: couldn't read ($it)"); return true }.replace('\n', ' ').trim()
         if (text.isEmpty()) return true
         val match = Settings.configForRod(this, text)
         // OCR sometimes garbles a name ("Blade Of ao Slorp", 2026-12-04) and that used to drop straight to
         // Default, whose colours can't see the rod's minigame: a wasted round. Same slot as the last match =
         // the same rod, so keep its config until AUTOPICK_MISSES reads in a row fail.
         if (match == null && slot == matchedSlot && ++missReads < Config.AUTOPICK_MISSES) {
-            if (text != lastRodText) { Log.d(TAG, "rod in slot $slot: \"$text\" -> no match, keeping ${Settings.activeProfile(this)} ($missReads)"); lastRodText = text }
+            if (text != lastRodText) { LogBook.d(TAG, "rod in slot $slot: \"$text\" -> no match, keeping ${Settings.activeProfile(this)} ($missReads)"); lastRodText = text }
             return true
         }
         if (match != null) { matchedSlot = slot; missReads = 0 } else matchedSlot = -1
         val want = match ?: Settings.DEFAULT_CONFIG
-        if (text != lastRodText) { Log.d(TAG, "rod in slot $slot: \"$text\" -> config $want"); lastRodText = text }
+        if (text != lastRodText) { LogBook.d(TAG, "rod in slot $slot: \"$text\" -> config $want"); lastRodText = text }
         if (want != Settings.activeProfile(this) && Settings.loadProfile(this, want) == null) {
             Settings.load(this)
             status("Config: $want")
@@ -401,13 +401,13 @@ class MacroService : Service() {
         // cast at all (live 2026-12-04: 3 taps, no bite), so it's a QUICK_CAST_HOLD_MS hold.
         val quick = Settings.quickCast(this)
         val holdMs = if (quick) Config.QUICK_CAST_HOLD_MS else Settings.castHoldMs
-        Log.d(TAG, if (quick) "cast (quick ${holdMs}ms)" else "cast")
+        LogBook.d(TAG, if (quick) "cast (quick ${holdMs}ms)" else "cast")
         tapper().hold(Settings.castX, Settings.castY, holdMs)
         Thread.sleep(holdMs + if (quick) Config.QUICK_CAST_WAIT_MS else 500)
         // The cast's Power bar must be gone now. If it's still up, the game never got the finger lift:
         // Android's touch state is stuck. Try one quick tap to release it; if that fails, stop and say so.
         if (withFrame { powerBarShowing(it) }?.getOrNull() == true) {
-            Log.d(TAG, "cast: Power bar still showing - touch looks stuck")
+            LogBook.d(TAG, "cast: Power bar still showing - touch looks stuck")
             if (!ensureTouchWorks("cast never released")) return
             tapper().tap(Settings.castX, Settings.castY)
             Thread.sleep(800)
@@ -423,15 +423,15 @@ class MacroService : Service() {
         val t = TapService.instance ?: return true
         val ok = t.touchWorks() ?: return true          // overlay hidden: can't tell
         if (ok) return true
-        Log.d(TAG, "touch check failed ($why): repairing stuck fingers")
+        LogBook.d(TAG, "touch check failed ($why): repairing stuck fingers")
         status("Fixing stuck touch")
-        if (t.repairStuckTouches()) { Log.d(TAG, "stuck touch repaired"); return true }
+        if (t.repairStuckTouches()) { LogBook.d(TAG, "stuck touch repaired"); return true }
         touchStuckStop(why)
         return false
     }
 
     private fun touchStuckStop(why: String) {
-        Log.d(TAG, "touch is stuck ($why) - stopping")
+        LogBook.d(TAG, "touch is stuck ($why) - stopping")
         status("Touch stuck - restart phone")
         TapService.instance?.toast("Lunar Macro: phone touch is stuck ($why) and couldn't be repaired. Restart the phone, then start again.")
         running = false
@@ -488,7 +488,7 @@ class MacroService : Service() {
             val ms = (System.nanoTime() - t0) / 1_000_000
             if (game != Game.NONE) return game
             shake?.let { (x, y) ->
-                Log.d(TAG, "shake at $x,$y (found in ${ms}ms)")
+                LogBook.d(TAG, "shake at $x,$y (found in ${ms}ms)")
                 status("Shaking")
                 tapper().tap(x, y)
                 lastShake = x to y; lastShakeAt = System.currentTimeMillis(); shakeSeenThisRound = true
@@ -496,7 +496,7 @@ class MacroService : Service() {
                 Thread.sleep(Settings.shakeTapPauseMs)
             }
         }
-        Log.d(TAG, when {
+        LogBook.d(TAG, when {
             paused -> "paused"
             System.currentTimeMillis() >= hardEnd -> "shake phase too long (SHAKE look-alike?), recasting"
             else -> "shake timed out, recasting"
@@ -578,7 +578,7 @@ class MacroService : Service() {
                 p.stringPropertyNames().filter { it.startsWith("slot") }
                     .forEach { k -> p.getProperty(k).toIntOrNull()?.let { out[k.removePrefix("slot").toInt()] = it } }
         }
-        Log.d(REEL_TAG, "zodiac: ${out.size} empty slots remembered")
+        LogBook.d(REEL_TAG, "zodiac: ${out.size} empty slots remembered")
         return out
     }
 
@@ -596,7 +596,7 @@ class MacroService : Service() {
     /** Plays the puzzle. Returns true if it timed out into the reel bar (then play that). */
     private fun zodiac(): Boolean {
         Settings.load(this)
-        Log.d(TAG, "zodiac (profile: ${Settings.activeProfile(this) ?: "none"})")
+        LogBook.d(TAG, "zodiac (profile: ${Settings.activeProfile(this) ?: "none"})")
         val t = tapper()
         val slots = Settings.zodiacSlotsX
         val y = Settings.zodiacY
@@ -611,7 +611,7 @@ class MacroService : Service() {
                 else if (System.currentTimeMillis() - seen > Config.ZODIAC_LOST_MS) break
                 Thread.sleep(100)
             }
-            Log.d(TAG, "zodiac: player finished")
+            LogBook.d(TAG, "zodiac: player finished")
             afterCatch()
             return false
         }
@@ -635,7 +635,7 @@ class MacroService : Service() {
             roundStart = now; litAtStart = lit; base = null; startBase = null; order.clear()
             aboveSince.fill(0L); tries = 0; lastTapAt = 0L; lastLit = lit; handedOver = false
             used.clear(); triedThisSign.clear(); lastTapSlot = -1; secondPass = false; passPauseUntil = 0L
-            Log.d(REEL_TAG, "zodiac round: stars=$lit")
+            LogBook.d(REEL_TAG, "zodiac round: stars=$lit")
         }
 
         while (running && !paused) {
@@ -649,7 +649,7 @@ class MacroService : Service() {
                 // Held for 300ms: the ♪ crossing the star row can hide the puzzle for a moment.
                 if (Settings.fishByContrast && withFrame { ReelReader.read(it) != null }?.getOrNull() == true) {
                     if (reelSince == 0L) reelSince = now
-                    else if (now - reelSince >= 300) { Log.d(TAG, "zodiac -> reel bar"); saveZodiacEmpty(); return true }
+                    else if (now - reelSince >= 300) { LogBook.d(TAG, "zodiac -> reel bar"); saveZodiacEmpty(); return true }
                 } else reelSince = 0L
                 if (now - lastSeen > Config.ZODIAC_LOST_MS) break
                 if (now - lastSeen > 300) roundStart = 0L   // puzzle went away: next sighting is a new round
@@ -671,7 +671,7 @@ class MacroService : Service() {
                             val ref = zodiacEmptyRef[i] ?: continue
                             if (first[i] - ref > threshold && order.size < needed) {
                                 order += i
-                                Log.d(REEL_TAG, "zodiac sign #${litAtStart + order.size} already showing in slot $i")
+                                LogBook.d(REEL_TAG, "zodiac sign #${litAtStart + order.size} already showing in slot $i")
                             }
                         }
                         // Slots not learned yet: compare with the typical (mostly empty) slot, and
@@ -681,7 +681,7 @@ class MacroService : Service() {
                             if (i in zodiacEmptyRef || i in order) continue
                             if (first[i] - typical > threshold * 3 / 2 && order.size < needed) {
                                 order += i
-                                Log.d(REEL_TAG, "zodiac sign #${litAtStart + order.size} probably showing in slot $i (unlearned)")
+                                LogBook.d(REEL_TAG, "zodiac sign #${litAtStart + order.size} probably showing in slot $i (unlearned)")
                             }
                         }
                     }
@@ -694,7 +694,7 @@ class MacroService : Service() {
                         if (now - aboveSince[i] >= Config.ZODIAC_PERSIST_MS) {
                             order += i
                             startBase?.let { zodiacEmptyRef[i] = it[i] }   // it was empty at the start
-                            Log.d(REEL_TAG, "zodiac sign #${litAtStart + order.size} appeared in slot $i")
+                            LogBook.d(REEL_TAG, "zodiac sign #${litAtStart + order.size} appeared in slot $i")
                         }
                     } else aboveSince[i] = 0L
                 }
@@ -715,19 +715,19 @@ class MacroService : Service() {
             if ((candidate == null && triedThisSign.isNotEmpty() && order.size >= 12 - litAtStart) || outOfTries) {
                 if (!secondPass) {
                     // One more pass over the same candidates after a short pause (max 2 taps per slot).
-                    Log.d(TAG, "zodiac: sign #${lit + 1} didn't take, second pass")
+                    LogBook.d(TAG, "zodiac: sign #${lit + 1} didn't take, second pass")
                     secondPass = true; triedThisSign.clear(); passPauseUntil = now + Config.ZODIAC_RETRY_PAUSE_MS
                     continue
                 }
-                Log.d(TAG, "zodiac: sign #${lit + 1} didn't take, handing over")
+                LogBook.d(TAG, "zodiac: sign #${lit + 1} didn't take, handing over")
                 status("Zodiac: your turn"); handedOver = true; continue
             }
             if (candidate == null) continue   // next sign hasn't appeared yet
             t.tap(slots[candidate], y)
             tries++; lastTapAt = now; lastTapSlot = candidate; triedThisSign += candidate
-            Log.d(REEL_TAG, "zodiac tap sign #${lit + 1} in slot $candidate (try $tries)")
+            LogBook.d(REEL_TAG, "zodiac tap sign #${lit + 1} in slot $candidate (try $tries)")
         }
-        Log.d(TAG, "zodiac done")
+        LogBook.d(TAG, "zodiac done")
         saveZodiacEmpty()
         afterCatch()
         return false
@@ -772,12 +772,12 @@ class MacroService : Service() {
      */
     private fun clock() {
         Settings.load(this)
-        Log.d(TAG, "clock (profile: ${Settings.activeProfile(this) ?: "none"})")
+        LogBook.d(TAG, "clock (profile: ${Settings.activeProfile(this) ?: "none"})")
         status("Lullaby")
         val t = tapper()
         val lead = Settings.clockLeadMs
         val mode = Settings.lullabyMode
-        Log.d(REEL_TAG, "lullaby mode: $mode")
+        LogBook.d(REEL_TAG, "lullaby mode: $mode")
         val start = System.currentTimeMillis()
         var lastSeen = start
         val blackFrac = FloatArray(91) { 0.5f }   // how often each step is black (~0.5s memory)
@@ -855,12 +855,12 @@ class MacroService : Service() {
             // A dark scene can look like the dial's black ring: if no hand has been seen for a while
             // (or the round runs absurdly long), this isn't the minigame - stop.
             if (now - maxOf(start + 600, goodT) > Config.CLOCK_NO_HAND_MS || now - start > Config.CLOCK_MAX_MS) {
-                Log.d(TAG, "clock: no hand seen / too long, stopping"); break
+                LogBook.d(TAG, "clock: no hand seen / too long, stopping"); break
             }
             if (goodT == 0L || now - goodT > 200) continue
             val vel = goodV
             val a = goodA + vel * (now - goodT)   // where the hand is now (extrapolated if hidden)
-            if (now - lastLog > 3000) { Log.d(REEL_TAG, "lullaby targets=$targets hand=$a"); lastLog = now }
+            if (now - lastLog > 3000) { LogBook.d(REEL_TAG, "lullaby targets=$targets hand=$a"); lastLog = now }
             if (now - lastTap < 250) continue
             val pred = a + vel * lead
             for ((lo, hi) in targets) {
@@ -871,12 +871,12 @@ class MacroService : Service() {
                 if ((aim - a) * vel > 0 && (a - aim) * (pred - aim) <= 0) {
                     t.tap(Settings.holdX, Settings.holdY)
                     lastTap = now
-                    Log.d(REEL_TAG, "clock tap: hand=$a vel=${"%.3f".format(vel)} pred=$pred target=$lo-$hi")
+                    LogBook.d(REEL_TAG, "clock tap: hand=$a vel=${"%.3f".format(vel)} pred=$pred target=$lo-$hi")
                     break
                 }
             }
         }
-        Log.d(TAG, "clock done")
+        LogBook.d(TAG, "clock done")
         afterCatch()
     }
 
@@ -913,7 +913,7 @@ class MacroService : Service() {
      */
     private fun rhythm() {
         Settings.load(this)
-        Log.d(TAG, "rhythm (profile: ${Settings.activeProfile(this) ?: "none"})")
+        LogBook.d(TAG, "rhythm (profile: ${Settings.activeProfile(this) ?: "none"})")
         status("Rhythm")
         val t = tapper()
         val lanes = Settings.rhythmLanes
@@ -931,7 +931,7 @@ class MacroService : Service() {
             pending += tracker.dueNow(System.nanoTime() + Config.RHYTHM_MERGE_NS)
             val lanesNow = pending.toList(); pending.clear()
             t.tapMany(lanesNow.map { lanes[it] to y }, Config.RHYTHM_TAP_MS)
-            if (Config.REEL_DEBUG_LOG) Log.d(REEL_TAG, "rhythm tap lanes=${lanesNow.joinToString(",")} (${tracker.lastInfo})")
+            if (Config.REEL_DEBUG_LOG) LogBook.d(REEL_TAG, "rhythm tap lanes=${lanesNow.joinToString(",")} (${tracker.lastInfo})")
         }
         while (running && !paused) {
             val showing = withFrame { f -> if (rhythmShowing(f)) { tap(tracker.update(f, System.nanoTime())); true } else false }
@@ -949,7 +949,7 @@ class MacroService : Service() {
                 if (wait in 1..Config.RHYTHM_WAIT_NS) { Thread.sleep(wait / 1_000_000, (wait % 1_000_000).toInt()); tap(tracker.dueNow(System.nanoTime())) }
             }
         }
-        Log.d(TAG, "rhythm done")
+        LogBook.d(TAG, "rhythm done")
         afterCatch()
     }
 
@@ -961,7 +961,7 @@ class MacroService : Service() {
      */
     private fun reel() {
         Settings.load(this)
-        Log.d(TAG, "reel (profile: ${Settings.activeProfile(this) ?: "none"})")
+        LogBook.d(TAG, "reel (profile: ${Settings.activeProfile(this) ?: "none"})")
         status("Reeling")
         val t = tapper()
         val accelHold = Settings.accelHold.coerceAtLeast(0.01f)
@@ -986,12 +986,14 @@ class MacroService : Service() {
             BarTracker(Settings.reelXStart, Settings.reelXEnd, accelHold, accelRelease, latency) else null
         var lastHold = false
         var hotbarFrames = 0
+        val reelStart = System.nanoTime()
         ReelReader.resetFish()
         // Blade Of Glorp: park the bar on the fish during the laser warning, ride out the strike.
         val laser = if (Settings.laserPark) LaserWatch() else null
         // Oppressor: steer onto the projectile's marker and tap TAP HERE just before it lands.
         val parry = if (Settings.parry) ParryWatch(Settings.parryDelayMs) else null
         var parryTapNow = false
+        val flash = FlashWatch()
         var holdBlockedUntil = 0L
         var lastPhase = LaserWatch.Phase.NONE
         var rec: ReelRecorder? = null; var recTried = false
@@ -1009,9 +1011,12 @@ class MacroService : Service() {
                         it.gapMs = if (strike) LaserWatch.GAP_MS else if (parrying) ParryWatch.GAP_MS else BarTracker.GAP_MS
                         it.freezeWidth = strike || parrying
                     }
-                    val reel = if (tracker != null) tracker.update(f, frameNs, lastHold) else ReelReader.read(f)
+                    // Whole-screen flashes (slashes): read blind, coasting on the prediction.
+                    val blind = flash.update(f, frameNs)
+                    tracker?.blind = blind
+                    val reel = if (tracker != null) tracker.update(f, frameNs, lastHold) else if (blind) null else ReelReader.read(f)
                     Triple(reel, if (chaseNotes && reel != null) findNote(f, reel.fish, noteColors) else null,
-                        reel == null && hotbarBack(f))
+                        hotbarBack(f))
                 }?.getOrNull() ?: break
                 val now = System.nanoTime()
                 val r = r0
@@ -1019,25 +1024,27 @@ class MacroService : Service() {
                     // One finger: let go, then one short tap inside TAP HERE (like the user: 85-115 ms, between presses).
                     // Before the "no reading" skip: the bar turns dark (unreadable) right around a projectile.
                     parryTapNow = false
-                    Log.d(TAG, "parry: tap (marker %.3f w %.3f)".format(parry?.target ?: -1f, parry?.markerW ?: 0f))
+                    LogBook.d(TAG, "parry: tap (marker %.3f w %.3f)".format(parry?.target ?: -1f, parry?.markerW ?: 0f))
                     t.setHolding(false, Settings.holdX, Settings.holdY)
                     t.hold(ParryWatch.TAP_X, ParryWatch.TAP_Y, ParryWatch.TAP_MS)
                     lastHold = false
                     holdBlockedUntil = now + (ParryWatch.TAP_MS + 30) * 1_000_000L
                 }
+                // The hotbar is back = the reel closed (it's hidden during every minigame): stop now. With no reading,
+                // 2 frames; even WITH a "reading" after 6 (~0.1 s): in a bright scene something can pass as a bar
+                // after the catch, and the reel then never ended - the macro just stood there (user, 2026-12-07).
+                if (hotbar) hotbarFrames++ else hotbarFrames = 0
+                if (hotbarFrames >= (if (r == null) 2 else Config.HOTBAR_BACK_FRAMES_READING)) { LogBook.d(TAG, "reel over: hotbar back"); break }
+                if ((now - reelStart) / 1_000_000 > Config.REEL_MAX_MS) { LogBook.d(TAG, "reel over: too long, moving on"); break }
                 if (r == null) {
-                    // The hotbar is back = the reel closed: stop now, not "Reel over after" later (that wait
-                    // is for gaps INSIDE a reel, when the hotbar stays hidden).
-                    if (hotbar) { if (++hotbarFrames >= 2) { Log.d(TAG, "reel over: hotbar back"); break } } else hotbarFrames = 0
                     if ((now - lastSeen) / 1_000_000 > Settings.lostMs) break
                     continue
                 }
-                hotbarFrames = 0
                 // Nothing moved for a long time = a still picture that looks like a reel: stop.
                 if (abs(r.fish - frozenFish) > 0.0005f || abs(r.bar - frozenBar) > 0.0005f) {
                     frozenFish = r.fish; frozenBar = r.bar; frozenSince = now
                 } else if ((now - frozenSince) / 1_000_000 > Config.REEL_FROZEN_MS) {
-                    Log.d(TAG, "reel: reading frozen, stopping"); break
+                    LogBook.d(TAG, "reel: reading frozen, stopping"); break
                 }
                 lastSeen = now
                 // Target: a falling note once it's close enough (note-catching rods), otherwise the fish.
@@ -1061,7 +1068,7 @@ class MacroService : Service() {
                 val e = fishX - (barX + Settings.bias)   // + = fish is to the right
                 val bangHold = bangHold(e, vel, accelHold, accelRelease, latency)
                 val phase = laser?.phase ?: LaserWatch.Phase.NONE
-                if (phase != lastPhase) { Log.d(TAG, "laser: $phase"); lastPhase = phase }
+                if (phase != lastPhase) { LogBook.d(TAG, "laser: $phase"); lastPhase = phase }
                 val hold = if (pulse != null) pulse.step(now, barX, vel, fishX - Settings.bias, r.barWidth, bangHold,
                     park = phase == LaserWatch.Phase.WARNING || parry?.active == true,
                     // Requiem: each press/release with the fish on the bar = +5% progress -> switch fast there
@@ -1070,7 +1077,7 @@ class MacroService : Service() {
                     t.setHolding(hold, Settings.holdX, Settings.holdY)
                     lastHold = hold
                 }
-                if (Config.REEL_DEBUG_LOG) Log.d(REEL_TAG,
+                if (Config.REEL_DEBUG_LOG) LogBook.d(REEL_TAG,
                     "fish=%.3f note=%s bar=%.3f w=%.3f vel=%.3f e=%.3f hold=%b%s".format(
                         r.fish, noteX?.let { "%.3f@%.2f".format(it.first, it.second) } ?: "-", barX, r.barWidth, vel, e, hold,
                         (pulse?.let { " mode=${if (it.hover) "hover" else "chase"} duty=%.2f".format(it.duty) } ?: "") +
@@ -1082,7 +1089,7 @@ class MacroService : Service() {
             t.setHolding(false, Settings.holdX, Settings.holdY)
             rec?.close()
         }
-        Log.d(TAG, "reel done")
+        LogBook.d(TAG, "reel done")
         afterCatch()
     }
 
@@ -1103,12 +1110,12 @@ class MacroService : Service() {
      */
     private fun dual() {
         Settings.load(this)
-        Log.d(TAG, "two bars (profile: ${Settings.activeProfile(this) ?: "none"})")
+        LogBook.d(TAG, "two bars (profile: ${Settings.activeProfile(this) ?: "none"})")
         ReelReader.resetFish()
         status("Two bars")
         val svc = TapService.instance ?: return
         val tr = Settings.dualTracks
-        if (tr.size != 4) { Log.d(TAG, "two bars: need 4 track ends, got $tr"); return }
+        if (tr.size != 4) { LogBook.d(TAG, "two bars: need 4 track ends, got $tr"); return }
         val accelHold = Settings.accelHold.coerceAtLeast(0.01f); val accelRelease = Settings.accelRelease.coerceAtLeast(0.01f)
         val latency = Settings.latency
         val fingers = TwoFingerHold(svc, Config.DUAL_HOLD_LX to Config.DUAL_HOLD_Y, Config.DUAL_HOLD_RX to Config.DUAL_HOLD_Y)
@@ -1139,15 +1146,15 @@ class MacroService : Service() {
                     hold[i] = pulses[i].step(now, r.bar, vel[i], r.fish - Settings.bias, r.barWidth, bang)
                 }
                 fingers.set(hold[0], hold[1])
-                if (Config.REEL_DEBUG_LOG) Log.d(REEL_TAG, "dual L=%s R=%s hold=%b,%b".format(
+                if (Config.REEL_DEBUG_LOG) LogBook.d(REEL_TAG, "dual L=%s R=%s hold=%b,%b".format(
                     reels[0]?.let { "fish %.3f bar %.3f".format(it.fish, it.bar) } ?: "-",
                     reels[1]?.let { "fish %.3f bar %.3f".format(it.fish, it.bar) } ?: "-", hold[0], hold[1]))
             }
         } finally {
             // Wait until both fingers are really up before any other gesture (the touch check below).
-            if (!fingers.releaseAndWait(Config.DUAL_RELEASE_WAIT_MS)) Log.d(TAG, "two bars: fingers not confirmed up in time")
+            if (!fingers.releaseAndWait(Config.DUAL_RELEASE_WAIT_MS)) LogBook.d(TAG, "two bars: fingers not confirmed up in time")
         }
-        Log.d(TAG, "two bars done")
+        LogBook.d(TAG, "two bars done")
         if (running && !ensureTouchWorks("after a two-bar round")) return
         afterCatch()
     }
@@ -1234,6 +1241,6 @@ class MacroService : Service() {
         const val EXTRA_DATA = "data"
         const val EXTRA_START_PAUSED = "startPaused"
         private const val TAG = "FischMacro"
-        private const val REEL_TAG = "FischReel"
+        internal const val REEL_TAG = "FischReel"
     }
 }

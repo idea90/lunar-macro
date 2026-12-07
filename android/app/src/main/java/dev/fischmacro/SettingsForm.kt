@@ -343,7 +343,18 @@ object SettingsForm {
                 text = name.take(1).uppercase(); textSize = 20f; setTextColor(SUB); typeface = MEDIUM
                 gravity = Gravity.CENTER; setBackgroundColor(FIELD)
             }
-            addView(tile, LinearLayout.LayoutParams(MATCH, WRAP))
+            val experimental = Settings.isExperimental(name)
+            if (experimental) {
+                // A clear amber badge on the picture: this rod's special handling isn't settled yet.
+                addView(FrameLayout(ctx).apply {
+                    addView(tile, FrameLayout.LayoutParams(MATCH, WRAP))
+                    addView(ui.text("EXPERIMENTAL", 10f, Color.rgb(40, 28, 6), BOLD).apply {
+                        letterSpacing = 0.06f
+                        setPadding(px(7f), px(3f), px(7f), px(3f))
+                        background = ui.rounded(Ui.WARN, 8f)
+                    }, FrameLayout.LayoutParams(WRAP, WRAP, Gravity.TOP or Gravity.START).apply { setMargins(px(6f), px(6f), 0, 0) })
+                }, LinearLayout.LayoutParams(MATCH, WRAP))
+            } else addView(tile, LinearLayout.LayoutParams(MATCH, WRAP))
             addView(LinearLayout(ctx).apply {
                 orientation = LinearLayout.HORIZONTAL
                 gravity = Gravity.CENTER_VERTICAL
@@ -352,11 +363,11 @@ object SettingsForm {
                     orientation = LinearLayout.VERTICAL
                     addView(ui.text(name, 14f, TEXT, MEDIUM).apply { maxLines = 1; ellipsize = TextUtils.TruncateAt.END })
                     val mg = minigameCache.getOrPut(name) { Settings.configMinigame(ctx, name) }
-                    val experimental = Settings.isExperimental(name)
                     val tag = if (isActive) (if (experimental) "Active · Experimental" else "Active")
                         else listOfNotNull(mg, if (Settings.isDefaultConfig(name)) "Built-in" else null,
                             if (experimental) "Experimental" else null).joinToString(" · ")
-                    addView(ui.text(tag, 11.5f, if (isActive) GOOD else MUTED, if (isActive) MEDIUM else Typeface.DEFAULT).apply {
+                    addView(ui.text(tag, 11.5f, if (isActive) GOOD else if (experimental) Ui.WARN else MUTED,
+                        if (isActive || experimental) MEDIUM else Typeface.DEFAULT).apply {
                         maxLines = 1; ellipsize = TextUtils.TruncateAt.END })
                 }, LinearLayout.LayoutParams(0, WRAP, 1f))
                 if (!isActive && !Settings.isDefaultConfig(name)) {

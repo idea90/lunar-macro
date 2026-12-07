@@ -120,6 +120,10 @@ class MainActivity : Activity() {
                     addRow(optionRow(R.drawable.ic_sliders, "Settings", "Configs, rods and fine-tuning") {
                         startActivity(Intent(this@MainActivity, SettingsActivity::class.java))
                     }.apply { addView(ui.icon(R.drawable.ic_chevron_right, MUTED, 18f)) })
+                    addRow(optionRow(R.drawable.ic_share, "Export log", "Save what the macro did lately and share it, to report a problem") {
+                        runCatching { LogBook.export(this@MainActivity) }
+                            .onSuccess { toast("Saved to $it") }.onFailure { toast("Couldn't export the log: ${it.message}") }
+                    }.apply { addView(ui.icon(R.drawable.ic_chevron_right, MUTED, 18f)) })
                     addRow(optionRow(R.drawable.ic_tap, "Tap permission", "Accessibility → Lunar Macro") {
                         startActivity(Intent(AndroidSettings.ACTION_ACCESSIBILITY_SETTINGS))
                     }.apply { addView(ui.icon(R.drawable.ic_chevron_right, MUTED, 18f)) })

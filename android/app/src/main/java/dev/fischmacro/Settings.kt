@@ -230,6 +230,13 @@ object Settings {
         // Light blue bar (179,221,245) on a dark track, solid black fish line: reads exactly like Default
         // (screenshot 2026-12-05: fish 0.500, bar 0.500, w 0.188). Own config for its name and tile.
         "Onirifalx" to mapOf("rodNames" to "Onirifalx") + DEFAULT_REEL,
+        // Small near-black bar (12-22) with white arrows on a see-through grey track (71,82,75); the fish line's core
+        // is just as black (17,17,17), so it's only told apart above/below the bar (fish check 27 px up, 30 down).
+        // Bar by darkness like Duskwire. The three black hearts are Dark Heart stacks (wiki: slashes while the fish is
+        // in the bar build them; a snapped line uses one and resets progress to 20%) - nothing to do but keep it in.
+        // Screenshot 2026-12-05.
+        "Darkheart" to mapOf("rodNames" to "Darkheart", "reelY" to "0.833", "barMode" to "dark", "barBrightness" to "85",
+            "trackDark" to "0", "fishColors" to "111111:12", "fishCheckUp" to "0.025", "fishCheckDown" to "0.028") + DEFAULT_REEL,
         "Fabulous Rod" to mapOf("rodNames" to "Fabulous Rod", "fishColors" to "E8C1D1:12", "reelY" to "0.833", "fishCheckDown" to "0.025") + DEFAULT_REEL,
         // Bar turns dim brown when the fish is outside it and lime when inside: found by either colour (edges
         // mode = extent of matching pixels). Fish core: dark over the track, olive over the bar. Short fish
@@ -294,7 +301,7 @@ object Settings {
     internal var baseDirOverride: File? = null
     private fun baseDir(ctx: Context): File? = baseDirOverride ?: ctx.getExternalFilesDir(null)
 
-    private fun profilesDir(ctx: Context) = File(baseDir(ctx), "profiles").apply { mkdirs() }
+    internal fun profilesDir(ctx: Context) = File(baseDir(ctx), "profiles").apply { mkdirs() }
     private fun configFile(ctx: Context, name: String) = File(profilesDir(ctx), "${cleanName(name)}.properties")
     private fun activeFile(ctx: Context) = File(baseDir(ctx), "active_profile.txt")
 
@@ -441,6 +448,12 @@ object Settings {
         val v2 = File(dir, ".configs_v2")
         if (v2.exists()) {
             if (!configFile(ctx, DEFAULT_CONFIG).exists()) writeConfig(ctx, DEFAULT_CONFIG, presetValues(DEFAULT_CONFIG))
+            // v32: the Darkheart config.
+            val v32 = File(dir, ".configs_v32")
+            if (!v32.exists()) {
+                if (!configFile(ctx, "Darkheart").exists()) writeConfig(ctx, "Darkheart", presetValues("Darkheart"))
+                v32.writeText("1")
+            }
             // v31: the Onirifalx config.
             val v31 = File(dir, ".configs_v31")
             if (!v31.exists()) {
@@ -752,6 +765,7 @@ object Settings {
         File(dir, ".configs_v29").writeText("1")
         File(dir, ".configs_v30").writeText("1")
         File(dir, ".configs_v31").writeText("1")
+        File(dir, ".configs_v32").writeText("1")
     }
 
     private fun parseColors(v: String): List<Pair<Int, Int>> = v.split(",").mapNotNull { part ->

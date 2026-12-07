@@ -82,6 +82,9 @@ class ReelReaderTest {
     /** Onirifalx (2026-12-05): light blue bar 984..1439 px, solid black fish line at 1211 (reads like Default). */
     @Test fun onirifalx() = reel("onirifalx_090454", "Onirifalx", 0.500f, 0.500f)
 
+    /** Darkheart (2026-12-05): near-black bar 1114..1309 px with white arrows, black fish line at ~1211. */
+    @Test fun darkheart() = reel("darkheart_091735", "Darkheart", 0.500f, 0.500f)
+
     @Test fun glorpScreenshotLime() = reel("glorp_175136", "Blade Of Glorp", 0.500f, 0.495f)
 
     /** Synthetic Glorp frame like the 2026-12-04 video: lime bar 0.55-0.675, thin tall fish line at 0.608,

@@ -38,6 +38,8 @@ class BarTracker(private val xs: Float, private val xe: Float, private val accel
      *  out, so coast on the prediction for up to [gapMs] and don't let those readings change the locked width. */
     var gapMs = GAP_MS
     var freezeWidth = false
+    /** A screen flash (FlashWatch): don't read this frame, coast on the prediction and keep the last fish. */
+    var blind = false
 
     /** For the log: where the reading came from, its score and the press check. */
     var info = ""; private set
@@ -48,6 +50,14 @@ class BarTracker(private val xs: Float, private val xe: Float, private val accel
     fun update(f: Pixels, nowNs: Long, holding: Boolean): ReelReader.Reel? {
         holds.addLast(nowNs to holding)
         while (holds.size > 2 && holds[1].first < nowNs - 1_000_000_000L) holds.removeFirst()
+        if (blind && goodNs != 0L) {
+            val dtB = if (lastNs == 0L) 0f else (nowNs - lastNs) / 1e9f
+            lastNs = nowNs
+            val p = predict(dtB, nowNs)
+            bar = p; vel = predVel; goodNs = nowNs     // keep following, so the reading after the flash is checked against this
+            info = "src=blind"
+            return ReelReader.Reel(fish, p, if (lockedWidth.isNaN()) width else lockedWidth)
+        }
         val row = Row(f)
         val classic = ReelReader.read(f, xs, xe)
         val fishNow = classic?.fish ?: ReelReader.findFish(f, xs, xe)

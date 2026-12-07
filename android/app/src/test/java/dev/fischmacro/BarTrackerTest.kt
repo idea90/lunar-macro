@@ -89,6 +89,38 @@ class BarTrackerTest {
         }
     }
 
+    /** A slash flash: 25 frames whose reading would be a fake bar 4x too wide, read blind = stays on the real bar. */
+    @Test fun flashFramesAreIgnored() {
+        val sim = Sim(0.08f)
+        val t = tracker(); var tNs = 1_000_000_000L
+        for (i in 0 until 200) {
+            val hold = (i / 24) % 2 == 0
+            sim.presses += tNs to hold; sim.step(tNs, 1 / 60f)
+            val flash = i in 100..124
+            t.blind = flash
+            val img = if (flash) frame(0.55f, 0.30f, 0.34f) else frame(sim.bar, 0.08f, 0.45f)
+            val r = t.update(img, tNs, hold)
+            assertNotNull("frame $i", r)
+            assertEquals("frame $i (${t.info})", sim.bar, r!!.bar, if (flash) 0.02f else 0.01f)
+            if (flash) assertEquals("fish kept, frame $i", 0.45f, r.fish, 0.005f)
+            tNs += 16_666_667L
+        }
+    }
+
+    @Test fun flashWatchSeesTheSlashFlash() {
+        val fw = FlashWatch(); var ns = 0L; val blind = ArrayList<Boolean>()
+        // steady 68, then the slash: black 11 for 2 frames, 68 for 12, bright 93 for 2, dim 55 for 15, back to 68
+        val seq = List(60) { 68f } + List(2) { 11f } + List(12) { 68f } + List(2) { 93f } + List(15) { 55f } + List(60) { 68f }
+        for (l in seq) { blind += fw.update(l, ns); ns += 16_666_667L }
+        assertTrue("steady before", blind.take(60).none { it })
+        assertTrue("blind from the black frame through the dim tail", blind.subList(60, 91).all { it })
+        assertTrue("seeing again later", blind.takeLast(20).none { it })
+        // a lasting change (a new scene) is taken as the new level, not a 1 s+ blackout
+        val fw2 = FlashWatch(); ns = 0L; var last = true
+        for (i in 0 until 200) { last = fw2.update(if (i < 30) 68f else 20f, ns); ns += 16_666_667L }
+        assertTrue("new scene accepted", !last)
+    }
+
     /** A bar too dim for its colour rule (R+G+B 210 < 215: a flash, a dark scene) is still found by its shape. */
     @Test fun dimBarFoundByShape() {
         val sim = Sim(0.2f); var boxes = 0
