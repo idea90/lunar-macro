@@ -32,9 +32,19 @@ nav a { color: var(--sub); text-decoration: none; font-size: 15px; }
 nav a:hover { color: var(--text); }
 .nav-dl { color: var(--ink) !important; background: var(--moon); padding: 8px 14px; border-radius: 999px; font-weight: 600; }
 
-/* the hero: a glyph field that lights up around the pointer */
+/* the hero: soft light drifting slowly behind the copy, with a faint dot grid */
 .night { position: relative; min-height: min(100vh, 940px); overflow: hidden; background: #070b18; }
-#matrix { position: absolute; inset: 0; width: 100%; height: 100%; }
+.aurora { position: absolute; inset: 0; overflow: hidden; }
+.aurora::before { content: ""; position: absolute; inset: 0; background-image: radial-gradient(rgba(200, 210, 240, .07) 1px, transparent 1.4px); background-size: 26px 26px;
+  -webkit-mask-image: radial-gradient(ellipse 70% 60% at 60% 45%, #000 20%, transparent 80%); mask-image: radial-gradient(ellipse 70% 60% at 60% 45%, #000 20%, transparent 80%); }
+.aurora i { position: absolute; border-radius: 50%; filter: blur(90px); opacity: .5; will-change: transform; }
+.aurora i:nth-child(1) { width: 46vw; height: 46vw; left: 38%; top: -12%; background: #27306e; animation: drift1 26s ease-in-out infinite alternate; }
+.aurora i:nth-child(2) { width: 38vw; height: 38vw; left: 58%; top: 30%; background: #1c4a63; animation: drift2 32s ease-in-out infinite alternate; }
+.aurora i:nth-child(3) { width: 30vw; height: 30vw; left: 18%; top: 45%; background: #3a2a62; opacity: .35; animation: drift3 38s ease-in-out infinite alternate; }
+@keyframes drift1 { to { transform: translate(-12vw, 10vh) scale(1.15); } }
+@keyframes drift2 { to { transform: translate(-10vw, -12vh) scale(.9); } }
+@keyframes drift3 { to { transform: translate(14vw, -8vh) scale(1.2); } }
+@media (prefers-reduced-motion: reduce) { .aurora i { animation: none; } }
 .night::after { content: ""; position: absolute; inset: auto 0 0 0; height: 160px; background: linear-gradient(transparent, #070b18); pointer-events: none; }
 .hero { position: relative; z-index: 2; width: min(1120px, 100% - 48px); margin: 0 auto; min-height: min(100vh, 940px); display: flex; align-items: center; padding: 110px 0 70px; pointer-events: none; }
 .hero a { pointer-events: auto; }
