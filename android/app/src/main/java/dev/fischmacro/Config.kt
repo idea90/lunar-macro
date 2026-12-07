@@ -33,6 +33,10 @@ object Config {
     const val SHAKE_RADIUS_BAND = 6      // +/- px around the radius to look for the ring
     const val SHAKE_MAX_Y = 0.84f        // ignore rings centred lower than this (hotbar slots start at 0.845)
     const val SHAKE_MIN_Y = 0.10f        // ...and higher than this (Roblox's top bar: ≡ menu, chat, ⋯ - tapping those opens menus)
+    const val CAST_BAR_MIN_H = 0.07f     // red Power bar column, fraction of the height (real 0.087-0.19, scenery <= 0.061)
+    const val CAST_RETRY_WAIT_MS = 1000L
+    const val REEL_LOST_NO_HOTBAR_MS = 6000L // bar lost but hotbar still hidden: the reel is still on, wait this long
+    const val REAL_GAME_MS = 1500L       // a minigame this long was a real bite (ghost reels after a catch last < 0.2 s)  // before casting again when the first cast showed no Power bar
     const val POWER_BAR_Y = 0.772f       // the cast "Power" bar's fill row (visible only while holding to cast)
     const val SHAKE_SAME_SPOT_MS = 600L  // after a tap, ignore that spot this long (the button fades out)
     const val SHAKE_BAND_DARK = 13        // of 16 points just inside the ring that must be dark (real buttons: 15-16, text: <= 12)
@@ -51,6 +55,8 @@ object Config {
     // >= REEL_BAR_FILL filled, with >= REEL_TRACK_DARK_SHARE of the rest of the track darker than
     // REEL_TRACK_DARK x the bar's brightness. Checked on 16 screenshots (tune/reel_check.py).
     const val REEL_RUN_GAP = 0.0066f     // 16 px on 2424
+    const val REEL_RUN_GAP_PALE = 0.0165f // 40 px: Masterline's coloured <- -> arrows split its pale bar by ~33 px
+    const val PALE_MIN = 170              // pale bar: darkest channel at least this (Masterline cream end 255,236,194)
     const val REEL_BAR_FILL = 0.85f
     const val REEL_TRACK_DARK = 0.6f
     // REEL_TRACK_DARK_SHARE is now the per-config setting "trackDark" (default 0.7).

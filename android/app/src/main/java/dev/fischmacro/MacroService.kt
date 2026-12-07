@@ -213,7 +213,9 @@ class MacroService : Service() {
                 roundsSinceRodCheck++
                 status("Casting")
                 cast()
-                when (shakeUntilReel()) {
+                val game = shakeUntilReel()
+                val gameStart = System.currentTimeMillis()
+                when (game) {
                     Game.REEL -> reel()
                     Game.RHYTHM -> rhythm()
                     Game.CLOCK -> clock()
@@ -225,6 +227,14 @@ class MacroService : Service() {
                         roundsSinceRodCheck = Config.ROD_CHECK_EVERY
                         if (running && !paused && !shakeSeenThisRound && !ensureTouchWorks("nothing happened all round")) break
                     }
+                }
+                // Cast check self-off: no Power bar seen, yet a real bite came (a minigame of 1.5 s+, not a ghost
+                // reel; or a SHAKE), or no bar two rounds in a row: it can't see the bar here.
+                val bit = shakeSeenThisRound || (game != Game.NONE && System.currentTimeMillis() - gameStart >= Config.REAL_GAME_MS)
+                if (castSeen) unseenRounds = 0 else unseenRounds++
+                if (!castSeen && castCheckOn && (bit || unseenRounds >= 2)) {
+                    castCheckOn = false
+                    LogBook.d(TAG, "cast check off: no Power bar seen but a fish bit anyway (or twice in a row)")
                 }
             }
         } catch (_: InterruptedException) {
@@ -402,8 +412,19 @@ class MacroService : Service() {
         val quick = Settings.quickCast(this)
         val holdMs = if (quick) Config.QUICK_CAST_HOLD_MS else Settings.castHoldMs
         LogBook.d(TAG, if (quick) "cast (quick ${holdMs}ms)" else "cast")
-        tapper().hold(Settings.castX, Settings.castY, holdMs)
-        Thread.sleep(holdMs + if (quick) Config.QUICK_CAST_WAIT_MS else 500)
+        var landed = holdAndWatchCast(holdMs, quick)
+        // A cast sent during a catch animation is swallowed: no Power bar, no bite, and the macro used to stand
+        // still until "Recast after" (31 s, Masterline video 2026-12-07; 2 of 12 casts). The red Power bar
+        // shows in every cast that lands, so no bar = cast once more.
+        castRetried = false
+        if (!landed && castCheckOn) {
+            LogBook.d(TAG, "cast didn't land (no Power bar), casting again")
+            Thread.sleep(Config.CAST_RETRY_WAIT_MS)
+            landed = holdAndWatchCast(holdMs, quick)
+            castRetried = true
+            if (!landed) LogBook.d(TAG, "cast: still no Power bar")
+        }
+        castSeen = landed
         // The cast's Power bar must be gone now. If it's still up, the game never got the finger lift:
         // Android's touch state is stuck. Try one quick tap to release it; if that fails, stop and say so.
         if (withFrame { powerBarShowing(it) }?.getOrNull() == true) {
@@ -413,6 +434,47 @@ class MacroService : Service() {
             Thread.sleep(800)
             if (withFrame { powerBarShowing(it) }?.getOrNull() == true) touchStuckStop("cast never released")
         }
+    }
+
+    /** Whether the last cast showed its Power bar, and whether it was retried (see [castCheckOn]). */
+    private var castSeen = true
+    private var castRetried = false
+    /** Off for the rest of the session once a round with "no Power bar" on both tries still got a bite:
+     *  the check can't see the bar here, and retrying would only cancel good casts. */
+    private var castCheckOn = true
+    private var unseenRounds = 0
+
+    /** Holds the cast and waits as before, watching the frames for the cast's red Power bar. */
+    private fun holdAndWatchCast(holdMs: Long, quick: Boolean): Boolean {
+        tapper().hold(Settings.castX, Settings.castY, holdMs)
+        val end = System.currentTimeMillis() + holdMs + if (quick) Config.QUICK_CAST_WAIT_MS else 500
+        var seen = false
+        while (System.currentTimeMillis() < end) {
+            if (!seen && withFrame { castBarShowing(it) }?.getOrNull() == true) seen = true
+            Thread.sleep(if (seen) 20 else 15)
+        }
+        return seen
+    }
+
+    /** The cast Power bar: a thin vertical red fill (~6 px wide, 0.09-0.19 of the height) next to the player.
+     *  Looks for a red column run >= [Config.CAST_BAR_MIN_H] of the height in the middle of the screen (the
+     *  overlay's red button is far left). Video ml1.mp4: 9/9 landed casts seen, the 2 swallowed ones and
+     *  300 idle frames not; 68 calib screenshots peak at 0.061. */
+    private fun castBarShowing(f: Frame): Boolean {
+        val x0 = (0.30f * f.w).toInt(); val x1 = (0.80f * f.w).toInt()
+        val y0 = (0.15f * f.h).toInt(); val y1 = (0.80f * f.h).toInt()
+        val need = (Config.CAST_BAR_MIN_H * f.h).toInt()
+        var x = x0
+        while (x < x1) {
+            var run = 0
+            for (y in y0 until y1) {
+                val c = f.pixel(x, y)
+                val r = c shr 16 and 0xFF; val g = c shr 8 and 0xFF; val b = c and 0xFF
+                if (r >= 150 && g <= 100 && b <= 100 && r - g >= 70) { if (++run >= need) return true } else run = 0
+            }
+            x += 2
+        }
+        return false
     }
 
     /**
@@ -475,7 +537,9 @@ class MacroService : Service() {
                     Game.CLOCK -> clockRead(f) != null
                     Game.DUAL -> Settings.dualTracks.let { t -> t.size == 4 && ReelReader.read(f, t[0], t[1]) != null && ReelReader.read(f, t[2], t[3]) != null }
                     Game.ZODIAC -> zodiacStars(f) >= 0
-                    else -> ReelReader.read(f) != null
+                    // The hotbar is hidden during every real reel. A "reel" with the hotbar up is the last bar
+                    // still fading after a catch (2026-12-07: ghost reels of 17-130 ms right after a catch).
+                    else -> ReelReader.read(f) != null && !hotbarBack(f)
                 }
                 // The button we just tapped fades out for a moment: don't tap it again.
                 val skip = lastShake.takeIf { System.currentTimeMillis() - lastShakeAt < Config.SHAKE_SAME_SPOT_MS }
@@ -993,6 +1057,10 @@ class MacroService : Service() {
         // Oppressor: steer onto the projectile's marker and tap TAP HERE just before it lands.
         val parry = if (Settings.parry) ParryWatch(Settings.parryDelayMs) else null
         var parryTapNow = false
+        // Record Breaker: tap the record as its marker reaches the yellow.
+        val record = if (Settings.recordCheck) RecordWatch(Settings.recordLeadMs) else null
+        var recordTapNow = false
+        var recordShowing = false
         val flash = FlashWatch()
         var holdBlockedUntil = 0L
         var lastPhase = LaserWatch.Phase.NONE
@@ -1005,6 +1073,7 @@ class MacroService : Service() {
                     rec?.frame(f, frameNs, lastHold)
                     val strike = laser?.update(f, frameNs) == LaserWatch.Phase.STRIKE
                     if (parry?.update(f, frameNs) == true) parryTapNow = true
+                    if (record?.update(f, frameNs) == true) recordTapNow = true
                     // Oppressor: around a projectile the bar turns dark (unreadable) - coast on the prediction.
                     val parrying = parry?.active == true
                     tracker?.let {
@@ -1030,6 +1099,16 @@ class MacroService : Service() {
                     lastHold = false
                     holdBlockedUntil = now + (ParryWatch.TAP_MS + 30) * 1_000_000L
                 }
+                if (record != null && record.showing != recordShowing) { recordShowing = record.showing; LogBook.d(TAG, "record: ${if (recordShowing) "showing" else "gone"}") }
+                if (recordTapNow) {
+                    // One finger: let go, then one short tap on the record (steering presses are off it, bottom left).
+                    recordTapNow = false
+                    LogBook.d(TAG, "record: tap")
+                    t.setHolding(false, Settings.holdX, Settings.holdY)
+                    t.hold(RecordWatch.TAP_X, RecordWatch.TAP_Y, RecordWatch.TAP_MS)
+                    lastHold = false
+                    holdBlockedUntil = now + (RecordWatch.TAP_MS + 30) * 1_000_000L
+                }
                 // The hotbar is back = the reel closed (it's hidden during every minigame): stop now. With no reading,
                 // 2 frames; even WITH a "reading" after 6 (~0.1 s): in a bright scene something can pass as a bar
                 // after the catch, and the reel then never ended - the macro just stood there (user, 2026-12-07).
@@ -1037,7 +1116,11 @@ class MacroService : Service() {
                 if (hotbarFrames >= (if (r == null) 2 else Config.HOTBAR_BACK_FRAMES_READING)) { LogBook.d(TAG, "reel over: hotbar back"); break }
                 if ((now - reelStart) / 1_000_000 > Config.REEL_MAX_MS) { LogBook.d(TAG, "reel over: too long, moving on"); break }
                 if (r == null) {
-                    if ((now - lastSeen) / 1_000_000 > Settings.lostMs) break
+                    // Lost the bar: the reel is over only once the hotbar is back too (it's hidden during every
+                    // reel). Oppressor's bar goes dark/stunned after a MISS for 2 s: the macro ended reels ~4.5 s
+                    // early and cast into the running reel (opp_macro3, 2026-12-07). Without the hotbar, a cap.
+                    val lost = (now - lastSeen) / 1_000_000
+                    if (lost > Settings.lostMs && (hotbar || lost > Config.REEL_LOST_NO_HOTBAR_MS)) break
                     continue
                 }
                 // Nothing moved for a long time = a still picture that looks like a reel: stop.
@@ -1082,7 +1165,7 @@ class MacroService : Service() {
                         r.fish, noteX?.let { "%.3f@%.2f".format(it.first, it.second) } ?: "-", barX, r.barWidth, vel, e, hold,
                         (pulse?.let { " mode=${if (it.hover) "hover" else "chase"} duty=%.2f".format(it.duty) } ?: "") +
                         (if (phase != LaserWatch.Phase.NONE) " laser=$phase" else "") +
-                        (if (parry?.active == true) " parry target=%.3f w=%.3f".format(parry.target ?: -1f, parry.markerW) else "") +
+                        (if (parry?.active == true) " parry target=%.3f w=%.3f ball=%.2f".format(parry.target ?: -1f, parry.markerW, parry.ballBottom) else "") +
                         (tracker?.let { " " + it.info } ?: "")))
             }
         } finally {

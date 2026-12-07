@@ -108,6 +108,9 @@ class ReelReaderTest {
     // Measured by eye on the screenshots: Default skin bar 958..1466 px, Lucis 885..1376, fish pill at 1211.
     @Test fun masterlineBothSkins() {
         reel("masterline_default", "Masterline Rod", 0.4996f, 0.5000f)
+        // Pale mode (2026-12-07, live video): the whole cream->cyan bar 0.395-0.603, not just its brightest middle (0.15).
+        val w = read("masterline_default", "Masterline Rod")!!.barWidth
+        assertTrue("default width $w", w > 0.2f && w < 0.215f)
         reel("masterline_lucis", "Masterline Rod", 0.4996f, 0.4664f)
         // Live 2026-12-02 Lucis reels logged bar widths 0.045-0.064 (real 0.197); cause not found yet. Checked
         // here: with the fish visible on the middle row too (fishing line painted off the pill), Lucis still
@@ -121,6 +124,9 @@ class ReelReaderTest {
         // Darkness mode must not take dark scenery for a bar (idle screen with bait text, other screens).
         for (fake in listOf("fake_duskwire_idle", "fake_hotbar", "fake_b0")) assertNull(fake, read(fake, "Duskwire"))
     }
+
+    // Red bar 930..1377 px (centre 0.4760), grey fish handle 1362..1370 (0.5634). Stripes split the bar: width short.
+    @Test fun recordBreaker() { reel("record_breaker", "Record Breaker", 0.5634f, 0.4760f) }
 
     @Test fun notAReel() { assertNull(read("fake_hotbar", "Default")); assertNull(read("fake_b0", "Default")) }
 }

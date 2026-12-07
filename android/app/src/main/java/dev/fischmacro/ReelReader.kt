@@ -84,10 +84,11 @@ object ReelReader {
         val barRed = Settings.barRedness
         val byEdges = Settings.barByEdges
         val byDark = Settings.barByDark
+        val byPale = Settings.barByPale
         val edgeColors = Settings.barEdgeColor
         var edgeMin = Int.MAX_VALUE; var edgeMax = -1; var edgeN = 0
         var fishN = 0; var barSum = 0L; var barN = 0
-        val runGap = (Config.REEL_RUN_GAP * f.w).toInt()
+        val runGap = ((if (byPale) Config.REEL_RUN_GAP_PALE else Config.REEL_RUN_GAP) * f.w).toInt()
         val fishRim = Settings.fishRim
         val fishXs = ArrayList<Int>()
         var runStart = -1; var runLast = -1; var runN = 0
@@ -109,7 +110,7 @@ object ReelReader {
                     if (x > edgeMax) edgeMax = x
                     edgeN++
                 }
-            } else if (barPixel(c, barBright, barRed, byDark)) {
+            } else if (barPixel(c, barBright, barRed, byDark, byPale)) {
                 barSum += x; barN++
                 // Longest run of bar pixels (gaps up to RUN_GAP for the fish line and the arrows).
                 if (runStart < 0 || x - runLast > runGap) { runStart = x; runN = 0 }
@@ -267,8 +268,17 @@ object ReelReader {
 
     /** Bright bars (white, blue...) by brightness; red bars (Tryhard) by how red they are. */
     /** A bar pixel by the config's rule: darkness mode = at most [bright] R+G+B, else [isBar]. */
-    internal fun barPixel(c: Int, bright: Int, red: Int, dark: Boolean): Boolean =
-        if (dark) (c shr 16 and 0xFF) + (c shr 8 and 0xFF) + (c and 0xFF) <= bright else isBar(c, bright, red)
+    internal fun barPixel(c: Int, bright: Int, red: Int, dark: Boolean, pale: Boolean = false): Boolean =
+        if (dark) (c shr 16 and 0xFF) + (c shr 8 and 0xFF) + (c and 0xFF) <= bright
+        else if (pale) isPale(c, bright) || (red > 0 && isBar(c, Int.MAX_VALUE, red))
+        else isBar(c, bright, red)
+
+    /** Masterline's default bar (cream -> cyan): one channel near 255 and none below [Config.PALE_MIN]. Its light-grey
+     *  track peaks at ~233, and Lucis's gold beads have a low blue channel, so neither counts. */
+    internal fun isPale(c: Int, peak: Int): Boolean {
+        val r = c shr 16 and 0xFF; val g = c shr 8 and 0xFF; val b = c and 0xFF
+        return maxOf(r, g, b) >= peak && minOf(r, g, b) >= Config.PALE_MIN
+    }
 
     internal fun isBar(c: Int, minBright: Int, minRed: Int): Boolean {
         val r = c shr 16 and 0xFF; val g = c shr 8 and 0xFF; val b = c and 0xFF

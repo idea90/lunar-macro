@@ -63,7 +63,7 @@ object Settings {
             "color", Kind.CHOICE, listOf("color" to "Colour", "contrast" to "Stands out", "blade" to "Blade (Oppressor)")),
         Field("fishContrast", "Reel bar", "Fish stand-out strength", "Stands-out mode only: how different (R+G+B) from the bar around it the fish must be.", "150", Kind.NUMBER),
         Field("barMode", "Reel bar", "Find the bar by", "Brightness: bar is brighter than the track (most rods). Edges: bar has glowing edges in a set colour (Pinion Aria, whose bar goes darker than the track).",
-            "brightness", Kind.CHOICE, listOf("brightness" to "Brightness", "edges" to "Glowing edges", "dark" to "Darkness")),
+            "brightness", Kind.CHOICE, listOf("brightness" to "Brightness", "edges" to "Glowing edges", "dark" to "Darkness", "pale" to "Pale (Masterline)")),
         Field("barTracking", "Reel bar", "Bar tracking", "Smart: also predict where the bar goes from your presses, skip readings that jump away from that, and fill short gaps (up to 150 ms) with the prediction. Classic: read the bar fresh every frame.",
             "smart", Kind.CHOICE, listOf("smart" to "Smart", "classic" to "Classic")),
         Field("recordReels", "Reel bar", "Record reels (debug builds)", "Saves every reel round's bar rows to reel_rec/ for testing the bar tracker on the laptop. ~15 MB per reel. Does nothing in release builds.",
@@ -83,6 +83,9 @@ object Settings {
         Field("parry", "Reel control", "Parry (Oppressor)", "Oppressor: when TAP HERE shows, steer the bar onto the projectile's landing marker and tap the box just before it lands (a miss costs control, progress and a 2 s stun).",
             "off", Kind.CHOICE, listOf("off" to "Off", "on" to "On")),
         Field("parryDelayMs", "Reel control", "Parry: extra wait (ms)", "The tap goes when the marker's brackets have closed on it (~0.1-0.4 s before it lands). Add a little if parries say MISS because the tap came too early.", "0", Kind.NUMBER),
+        Field("recordCheck", "Reel control", "Record check (Record Breaker)", "Record Breaker: when the record shows, tap it as the white marker reaches the yellow part of the arc (Crit; pink = Hit). A missed check costs 9% progress and slows the bar.",
+            "off", Kind.CHOICE, listOf("off" to "Off", "on" to "On")),
+        Field("recordLeadMs", "Reel control", "Record: tap lead (ms)", "How early to tap before the marker reaches the yellow (touch + game delay). Raise it if taps land past the yellow, lower it if before.", "100", Kind.NUMBER),
         Field("inputBonus", "Reel control", "Fast taps on the fish (Requiem)", "Requiem: every press and release while the fish is on the bar gives +5% progress. On = while the fish is inside the bar, switch press/release every few ms (below) instead of slow pulses.",
             "off", Kind.CHOICE, listOf("off" to "Off", "on" to "On")),
         Field("inputBonusMs", "Reel control", "Fast taps: press/release length (ms)", "With fast taps on: how long each press and each release lasts while the fish is in the bar. Lower = more +5% bonuses, if the game counts them.", "50", Kind.NUMBER),
@@ -199,6 +202,15 @@ object Settings {
         // hit the track's red outline at row 888, 40 px down was past the pill, on grass); the track (52,48,40) isn't dark next to this bar, so
         // the dark-track check is off - the redness alone finds it (screenshot 2026-12-04, live run found
         // no reel at all). Measured pulse control like the other bar rods (was old bang-bang, release 1.5).
+        // Red bar (196,62,62; two dark diagonal stripes ~21 px split it, so the part between them is read: centre
+        // exact, width 0.146 vs 0.185) on a black track (23,23,23); the fish is the grey handle 434B5B (rows
+        // 866-957). Red graffiti splats sit just outside the track ends (x <= 771, >= 1651), outside reelXStart/End.
+        // From one screenshot, 2026-12-07. The record check: RecordWatch.
+        "Record Breaker" to mapOf("rodNames" to "Record Breaker", "reelY" to "0.833", "barRedness" to "70",
+            "barBrightness" to "600", "fishColors" to "434B5B:20", "fishCheckUp" to "0.025", "fishCheckDown" to "0.025",
+            // steer where the user does (bottom left): the default (0.5, 0.5) is ON the record = an early tap = miss
+            // lead 80: live run tune/record_breaker/rb_macro1 (lead 100): 0 misses, 5 Crit, 4 Hit - every Hit early
+            "recordCheck" to "on", "recordLeadMs" to "80", "holdX" to "0.22", "holdY" to "0.90") + DEFAULT_REEL,
         "Tryhard" to mapOf("rodNames" to "Tryhard Rod", "fishColors" to "481416:30", "barRedness" to "30",
             "reelY" to "0.837", "trackDark" to "0", "fishCheckUp" to "0.0225", "fishCheckDown" to "0.026") + DEFAULT_REEL,
         // Wiki (user's screenshot 2026-12-04): "+100% bar movement speed"; a missed note costs -10% progress,
@@ -256,7 +268,7 @@ object Settings {
         // rows 931-932 read Lucis right, 933 is below the bar).
         // (2026-12-02 screenshots, calib/rods/Screenshot_20261202-2143*.)
         "Masterline Rod" to mapOf("rodNames" to "Masterline Rod", "reelY" to "0.8324", "reelYAlt" to "0.8625",
-            "barBrightness" to "690", "barRedness" to "80", "trackDark" to "0", "fishColors" to "FFFFFF:6, 434B5B:20",
+            "barMode" to "pale", "barBrightness" to "245", "biteTimeoutS" to "6", "barRedness" to "80", "trackDark" to "0", "fishColors" to "FFFFFF:6, 434B5B:20",
             "fishCheckUp" to "0.026", "fishCheckDown" to "0.001") + DEFAULT_REEL,
         // Black bar (grey -> black gradient, only ~0.054 wide) on a see-through dark track (R+G+B ~103-110),
         // white fish line with a music note. Bar = R+G+B <= 85, which skips the bar's grey left end: the centre
@@ -448,6 +460,37 @@ object Settings {
         val v2 = File(dir, ".configs_v2")
         if (v2.exists()) {
             if (!configFile(ctx, DEFAULT_CONFIG).exists()) writeConfig(ctx, DEFAULT_CONFIG, presetValues(DEFAULT_CONFIG))
+            // v35: Record Breaker taps 20 ms later (its Hits at lead 100 all landed before the yellow).
+            val v35 = File(dir, ".configs_v35")
+            if (!v35.exists()) {
+                if (configFile(ctx, "Record Breaker").exists()) {
+                    val cur = readConfig(ctx, "Record Breaker").toMutableMap()
+                    if (cur["recordLeadMs"] == "100") { cur["recordLeadMs"] = "80"; writeConfig(ctx, "Record Breaker", cur) }
+                }
+                v35.writeText("1")
+            }
+            // v34: the Record Breaker config.
+            val v34 = File(dir, ".configs_v34")
+            if (!v34.exists()) {
+                if (!configFile(ctx, "Record Breaker").exists()) writeConfig(ctx, "Record Breaker", presetValues("Record Breaker"))
+                v34.writeText("1")
+            }
+            // v33: Masterline recasts after 6 s, and its default skin is read by "pale" pixels (cream->cyan bar on a light-grey track; R+G+B
+            // missed the cream end, so the bar read 0.15 wide instead of 0.21). Only if still at the old values.
+            val v33 = File(dir, ".configs_v33")
+            if (!v33.exists()) {
+                if (configFile(ctx, "Masterline Rod").exists()) {
+                    val cur = readConfig(ctx, "Masterline Rod").toMutableMap()
+                    if (cur["barMode"] == "brightness" && cur["barBrightness"] == "690") {
+                        cur["barMode"] = "pale"; cur["barBrightness"] = "245"
+                    }
+                    // Masterline bites on its own 1.6-1.9 s after a cast (no SHAKE). A cast sent during a catch
+                    // animation is swallowed, and the old 30 s timeout then stood still for 31 s (ml1.mp4).
+                    if (cur["biteTimeoutS"] == "30") cur["biteTimeoutS"] = "6"
+                    writeConfig(ctx, "Masterline Rod", cur)
+                }
+                v33.writeText("1")
+            }
             // v32: the Darkheart config.
             val v32 = File(dir, ".configs_v32")
             if (!v32.exists()) {
@@ -766,6 +809,9 @@ object Settings {
         File(dir, ".configs_v30").writeText("1")
         File(dir, ".configs_v31").writeText("1")
         File(dir, ".configs_v32").writeText("1")
+        File(dir, ".configs_v33").writeText("1")
+        File(dir, ".configs_v34").writeText("1")
+        File(dir, ".configs_v35").writeText("1")
     }
 
     private fun parseColors(v: String): List<Pair<Int, Int>> = v.split(",").mapNotNull { part ->
@@ -801,6 +847,8 @@ object Settings {
     val barByEdges get() = text("barMode") == "edges"
     /** Darkness mode (Duskwire): the bar is darker than the track; barBrightness is then the MAX R+G+B. */
     val barByDark get() = text("barMode") == "dark"
+    /** Pale mode (Masterline's default skin): the bar's brightest channel >= barBrightness and its darkest >= 170. */
+    val barByPale get() = text("barMode") == "pale"
     val smartBar get() = text("barTracking") == "smart"
     val trackDarkShare get() = f("trackDark")
     val reelYAlt get() = f("reelYAlt")
@@ -821,6 +869,8 @@ object Settings {
     val inputBonus get() = text("inputBonus") == "on"
     val parry get() = text("parry") == "on"
     val parryDelayMs get() = l("parryDelayMs")
+    val recordCheck get() = text("recordCheck") == "on"
+    val recordLeadMs get() = l("recordLeadMs")
     val inputBonusMs get() = l("inputBonusMs")
     val bias get() = f("bias")
     val holdX get() = f("holdX")

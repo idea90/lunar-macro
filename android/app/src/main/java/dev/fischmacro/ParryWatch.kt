@@ -12,11 +12,10 @@ package dev.fischmacro
  *
  * Per frame: is the box showing (its thin bright top edge), where is the marker (the brackets' white pixels on
  * the track band). While the box shows, [target] = the marker, for the bar to sit on.
- * When to tap: the brackets are the clock. After 3-4 noisy frames they close smoothly from ~0.058 to a floor of
- * 0.028-0.032 (of screen width), then the projectile lands 0.03-0.23 s later (3 replayed projectiles; one that
- * wasn't parried vanished 0.06 s after its 0.032 floor). "Box + 1.4 s" was NOT reliable (one landed ~1.0 s after
- * its box). So: tap once they've been seen closing and are <= CLOSE_W (or stopped shrinking), + [delayMs]; a
- * timer after the box is only the fallback. Replayed taps: 0.06-0.43 s before impact, inside the user's 0-0.5 s.
+ * When to tap (2026-12-07): while the spiked ball is falling onto the bar ([BallWatch]). The user's parries
+ * (opp_hand2.mp4) flash "PARRY!" during the fall or at contact; the old rule (tap when the brackets have closed on the
+ * ◇) came 0.2-0.3 s before the ball even started to fall and was a MISS 4/4 live (opp_macro3.mp4). No blind taps:
+ * no falling ball seen, no tap. [delayMs] = extra wait after the trigger.
  */
 class ParryWatch(private val delayMs: Long) {
     private var boxFrames = 0
@@ -30,6 +29,9 @@ class ParryWatch(private val delayMs: Long) {
     private var shrinkSteps = 0     // frames they got narrower than ever
     private var stillFrames = 0     // frames in a row since then (pixel jitter doesn't count as change)
     private var dueAt = 0L          // tap at this time (ns), 0 = not yet
+    private val ball = BallWatch()
+    /** The falling ball's lowest edge (for the log), or NaN. */
+    val ballBottom get() = ball.bottom
 
     /** Where the bar should go (screen fraction), or null = follow the fish as usual. */
     var target: Float? = null; private set
@@ -51,6 +53,7 @@ class ParryWatch(private val delayMs: Long) {
         // Starts with the box (2 frames) or the brackets (2 frames): live, the brackets came ~0.1 s before the box.
         if (boxAt == 0L && (boxFrames >= 2 || markFrames >= 2)) {
             boxAt = nowNs; tapped = false; minW = 0f; shrinkSteps = 0; stillFrames = 0; dueAt = 0L; markSeenNs = 0L; markMissing = 0
+            ball.reset()
         }
         if (boxAt == 0L) return false
         if (mark != null) {
@@ -58,10 +61,10 @@ class ParryWatch(private val delayMs: Long) {
             target = x; markerW = w; markSeenNs = nowNs; markMissing = 0
             if (minW == 0f || w < minW - SHRINK_EPS) { if (minW != 0f) shrinkSteps++; minW = w; stillFrames = 0 }
             else stillFrames++
-            // Slow case (the user's video): tap when the brackets have closed on the ◇.
-            val closed = shrinkSteps >= 3 && (w <= CLOSE_W || (stillFrames >= 2 && w < STILL_MAX_W))
-            if (closed && dueAt == 0L) dueAt = nowNs + delayMs * 1_000_000L
         } else if (markSeenNs != 0L) markMissing++
+        // The tap: while the ball is falling onto the bar (BallWatch). Tapping when the brackets had closed came
+        // 0.2-0.3 s before the ball even started to fall: MISS 4/4 (opp_macro3, 2026-12-07).
+        if (ball.update(f, nowNs) && dueAt == 0L) dueAt = nowNs + delayMs * 1_000_000L
         // No blind taps (no "vanished" rule, no timer): any press before the slow window is a MISS.
         // Over: nothing seen for a while (by time: at ~60 fps a frame count was only ~0.1 s, and the box edge
         // flickers - live 2026-12-05), or long past the impact.

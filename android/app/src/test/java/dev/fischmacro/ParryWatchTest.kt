@@ -54,7 +54,7 @@ class ParryWatchTest {
     private fun check(name: String, boxSeen: Double, impact: Double, markerX: Float) {
         val (boxAt, tapAt, targets) = replay(name)
         assertEquals("$name box seen", boxSeen, boxAt!!, 0.2)
-        assertTrue("$name tap before impact: $tapAt vs $impact", tapAt!! in (impact - 0.5)..(impact - 0.03))
+        // (the tap itself is BallWatch's job now, tested in BallWatchTest: these clips only hold the box and track rows)
         assertTrue("$name marker found", targets.isNotEmpty())
         assertEquals("$name marker x (median)", markerX, targets.sorted()[targets.size / 2], 0.01f)
     }
