@@ -109,3 +109,91 @@
   sizeStars(); makeGlints(); addEventListener("resize", sizeStars);
   requestAnimationFrame(frame);
 })();
+
+// ---- The night is interactive: your pointer is the fishing line, the sea ripples, SHAKE pops up to be tapped,
+// and the moon sinks a little as you scroll.
+(() => {
+  if (matchMedia("(prefers-reduced-motion: reduce)").matches) return;
+  const night = document.querySelector(".night"), moon = document.querySelector(".moon");
+  const cv = document.createElement("canvas"); cv.className = "line-layer"; cv.setAttribute("aria-hidden", "true");
+  night.appendChild(cv);
+  const cx = cv.getContext("2d");
+  const r = () => devicePixelRatio || 1;
+  function size() { cv.width = night.clientWidth * r(); cv.height = night.clientHeight * r(); }
+  size(); addEventListener("resize", size);
+
+  // pointer = bobber target; the bobber follows with a little lag so the line swings
+  let tx = night.clientWidth * .62, ty = night.clientHeight * .78, bx = tx, by = ty, vx = 0, vy = 0, active = false;
+  const ripples = [];
+  const horizon = () => night.clientHeight * .71;
+  function setPointer(e) {
+    const b = night.getBoundingClientRect();
+    tx = e.clientX - b.left; ty = e.clientY - b.top; active = true;
+  }
+  night.addEventListener("pointermove", setPointer);
+  night.addEventListener("pointerdown", e => {
+    setPointer(e);
+    if (ty > horizon()) for (let i = 0; i < 3; i++) ripples.push({ x: tx, y: ty, r: 2 + i * 7, a: .7 - i * .15 });
+  });
+  night.addEventListener("pointerleave", () => { active = false; });
+
+  // a SHAKE ring that shows up now and then in the sky; tap it to count a shake
+  const shake = document.createElement("button");
+  shake.className = "shake-pop"; shake.type = "button"; shake.textContent = "SHAKE"; shake.setAttribute("aria-label", "Tap SHAKE");
+  const count = document.createElement("div"); count.className = "shake-count"; count.hidden = true;
+  night.append(shake, count);
+  let shakes = 0, shakeTimer = 0;
+  function popShake() {
+    const w = night.clientWidth, h = horizon();
+    shake.style.left = (w * (.08 + Math.random() * .8)) + "px";
+    shake.style.top = (h * (.25 + Math.random() * .55)) + "px";
+    shake.classList.remove("gone"); shake.classList.add("show");
+    clearTimeout(shakeTimer); shakeTimer = setTimeout(() => shake.classList.remove("show"), 2600);
+  }
+  shake.addEventListener("click", e => {
+    e.stopPropagation();
+    shakes++; count.hidden = false; count.textContent = `Shakes: ${shakes}`;
+    shake.classList.remove("show"); shake.classList.add("gone");
+  });
+  setTimeout(function loop() { popShake(); setTimeout(loop, 5500 + Math.random() * 4000); }, 2500);
+
+  // the moon sinks a little as you scroll
+  addEventListener("scroll", () => {
+    const y = Math.min(scrollY, night.clientHeight);
+    moon.style.transform = `translateY(${y * .25}px)`;
+  }, { passive: true });
+
+  let last = 0;
+  function frame(t) {
+    const dt = Math.min(.05, (t - last) / 1000 || 0); last = t;
+    const k = r(), w = cv.width, hzn = horizon();
+    // spring the bobber towards the pointer (or let it drift on the water when idle)
+    const gx = active ? tx : night.clientWidth * .62 + Math.sin(t / 1800) * 30;
+    let gy = active ? ty : hzn + 40;
+    const onWater = gy > hzn;
+    if (onWater) gy += Math.sin(t / 420) * 2.5;
+    vx += (gx - bx) * 18 * dt; vy += (gy - by) * 18 * dt; vx *= .86; vy *= .86; bx += vx; by += vy;
+    if (onWater && Math.random() < dt * 1.2) ripples.push({ x: bx, y: by + 6, r: 3, a: .45 });
+
+    cx.clearRect(0, 0, w, cv.height);
+    cx.save(); cx.scale(k, k);
+    // the line: from a rod tip above the top edge, sagging towards the bobber
+    const rx = night.clientWidth * .18, ry = -40;
+    const mx = (rx + bx) / 2 + vx * 3, my = Math.max(ry, by) + 60 + Math.abs(vx) * 2;
+    cx.strokeStyle = "rgba(232,234,243,.55)"; cx.lineWidth = 1;
+    cx.beginPath(); cx.moveTo(rx, ry); cx.quadraticCurveTo(mx, my, bx, by - 8); cx.stroke();
+    // bobber: white top, red bottom
+    cx.fillStyle = "#e8eaf3"; cx.beginPath(); cx.arc(bx, by - 4, 5, Math.PI, 0); cx.fill();
+    cx.fillStyle = "#d65a5a"; cx.beginPath(); cx.arc(bx, by - 4, 5, 0, Math.PI); cx.fill();
+    // ripples on the water, squashed for perspective
+    for (let i = ripples.length - 1; i >= 0; i--) {
+      const p = ripples[i]; p.r += 38 * dt; p.a -= .5 * dt;
+      if (p.a <= 0) { ripples.splice(i, 1); continue; }
+      cx.strokeStyle = `rgba(232,234,243,${p.a})`;
+      cx.beginPath(); cx.ellipse(p.x, p.y, p.r, p.r * .28, 0, 0, 6.283); cx.stroke();
+    }
+    cx.restore();
+    requestAnimationFrame(frame);
+  }
+  requestAnimationFrame(frame);
+})();
