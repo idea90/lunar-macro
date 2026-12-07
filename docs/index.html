@@ -3,129 +3,143 @@
 <head>
 <meta charset="utf-8">
 <meta name="viewport" content="width=device-width, initial-scale=1">
-<title>Lunar Macro — auto-fishing for Fisch on Android</title>
+<title>Lunar Macro — fish while you sleep</title>
 <meta name="description" content="Lunar Macro plays Fisch on its own, right on your Android phone: casts, taps SHAKE, plays the reel and the special rod minigames. No root, no PC.">
-<meta property="og:title" content="Lunar Macro">
+<meta property="og:title" content="Lunar Macro — fish while you sleep">
 <meta property="og:description" content="Auto-fishing for Fisch, on your Android phone. No root, no PC.">
 <meta property="og:image" content="assets/banner.png">
 <link rel="icon" href="assets/favicon.png">
+<link rel="preconnect" href="https://fonts.googleapis.com">
+<link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
+<link href="https://fonts.googleapis.com/css2?family=Instrument+Serif:ital@0;1&family=Inter:wght@400;500;600&display=swap" rel="stylesheet">
 <link rel="stylesheet" href="style.css">
 </head>
 <body>
 
 <header class="top">
-  <div class="wrap top-row">
-    <a class="brand" href="#"><img src="assets/icon.png" alt="" width="32" height="32">Lunar Macro</a>
-    <nav>
-      <a href="#features">Features</a>
-      <a href="#rods">Rods</a>
-      <a href="#setup">Setup</a>
-      <a href="#faq">FAQ</a>
-      <a class="nav-gh" href="https://github.com/idea90/lunar-macro">GitHub</a>
-    </nav>
-  </div>
+  <a class="brand" href="#"><img src="assets/icon.png" alt="" width="30" height="30">Lunar Macro</a>
+  <nav>
+    <a href="#how">How it plays</a>
+    <a href="#rods">Rods</a>
+    <a href="#setup">Setup</a>
+    <a href="#faq">FAQ</a>
+    <a class="nav-dl" href="https://github.com/idea90/lunar-macro/releases/latest">Download</a>
+  </nav>
 </header>
+
+<!-- The night: sky, moon, stars, sea. Drawn here, no stock art. -->
+<section class="night">
+  <canvas id="stars" aria-hidden="true"></canvas>
+  <div class="moon" aria-hidden="true"><i></i><i></i><i></i></div>
+  <div class="sea" aria-hidden="true"><div class="glint"></div></div>
+
+  <div class="hero">
+    <div class="hero-copy">
+      <p class="kicker">Lunar Macro · for Fisch on Android</p>
+      <h1>Fish while<br><em>you sleep.</em></h1>
+      <p class="lead">It casts, taps SHAKE and plays the reel, right on your phone. Rhythm lanes, zodiac puzzles, laser warnings: the weird rods too. No root. No PC. Just the moon and a full bag.</p>
+      <div class="cta">
+        <a class="btn btn-moon" href="https://github.com/idea90/lunar-macro/releases/latest">Download for Android</a>
+        <a class="btn btn-ghost" href="#setup">Set it up in 4 steps</a>
+      </div>
+    </div>
+
+    <!-- A tiny copy of the reel minigame. The bar chases the fish with short presses, like the real controller. -->
+    <div class="phone-wrap">
+      <div class="phone">
+        <div class="screen">
+          <div class="mini-bar" aria-hidden="true"><b>▶</b><b>⚙</b><b>✕</b></div>
+          <canvas id="reel" width="640" height="300" aria-label="Animated reel: the bar follows the fish"></canvas>
+          <div class="progress"><span id="prog"></span></div>
+        </div>
+      </div>
+      <div class="note n1"><span class="dot"></span>Perfect cast</div>
+      <div class="note n2"><span class="dot"></span>SHAKE tapped</div>
+      <div class="note n3"><span class="dot dot-moon"></span>Auto-picked: <strong>Pinion's Aria</strong></div>
+      <div class="note n4" id="caught"><span class="dot dot-gold"></span>Caught: <strong id="fishname">Bumpy Snailfish</strong></div>
+    </div>
+  </div>
+</section>
 
 <main>
 
-<section class="hero wrap">
-  <div class="hero-text">
-    <p class="eyebrow">For Fisch on Roblox · Android</p>
-    <h1>Fishing that plays itself, on your phone.</h1>
-    <p class="lead">Lunar Macro casts, taps SHAKE and plays the reel for you, including the odd minigames some rods have. It runs on the phone itself: no root, no PC, no emulator.</p>
-    <div class="cta">
-      <a class="btn btn-primary" href="https://github.com/idea90/lunar-macro/releases/latest">Download the APK</a>
-      <a class="btn" href="#setup">How to set it up</a>
+<section id="how" class="band">
+  <div class="wrap two">
+    <div>
+      <h2>Watches the screen.<br><em>Taps like you would.</em></h2>
     </div>
-    <p class="fine">Free · Android 8 or newer · tuned on a Pixel 9</p>
-  </div>
-  <div class="hero-art">
-    <img src="assets/banner.png" alt="Lunar Macro">
-  </div>
-</section>
-
-<section id="features" class="wrap">
-  <h2>What it does</h2>
-  <div class="grid features">
-    <article>
-      <h3>Casts and shakes</h3>
-      <p>Holds for a Perfect cast, or a quick 0.3&nbsp;s cast if you'd rather be fast. Finds the SHAKE button anywhere on screen, even half hidden under the bait text.</p>
-    </article>
-    <article>
-      <h3>Plays the reel</h3>
-      <p>Follows the bar and the fish every frame and steers with short, steady presses, so the fish stays in the bar instead of the bar swinging around it.</p>
-    </article>
-    <article>
-      <h3>Knows your rod</h3>
-      <p>Reads the rod name in your hotbar and switches to that rod's settings by itself. Every rod has its own config you can tweak.</p>
-    </article>
-    <article>
-      <h3>Special minigames</h3>
-      <p>Rhythm lanes, the zodiac puzzle, the Lullaby clock, two bars at once, falling notes, laser warnings: the rods that play differently get their own logic.</p>
-    </article>
-    <article>
-      <h3>No wasted seconds</h3>
-      <p>The next cast goes out the moment a catch ends. Screen flashes and bright scenes don't throw it off.</p>
-    </article>
-    <article>
-      <h3>Easy to report problems</h3>
-      <p>One tap on <em>Export log</em> saves what the macro did lately and opens the share sheet, so a bug report is a file, not a guess.</p>
-    </article>
+    <div class="how-list">
+      <p><strong>It sees what you see.</strong> A screen share lets it read the bar, the fish and every SHAKE button, sixty times a second.</p>
+      <p><strong>It presses like a patient player.</strong> Short, steady taps keep the fish inside the bar instead of chasing it back and forth.</p>
+      <p><strong>It knows which rod you're holding.</strong> It reads the name in your hotbar and switches to that rod's own settings.</p>
+      <p><strong>It doesn't waste a second.</strong> The next cast goes out the moment a catch lands. Flashes and bright scenes don't fool it.</p>
+      <p class="aside">It never touches the game's memory. It only looks and taps, through two permissions you grant yourself.</p>
+    </div>
   </div>
 </section>
 
-<section id="rods" class="wrap">
-  <h2>Rods with their own setup</h2>
-  <p class="sub">Any normal rod works with the default settings. These have been looked at one by one.</p>
-  <div class="grid rods">
-    <figure><img src="assets/rods/default.webp" alt="" loading="lazy"><figcaption>Any normal rod <span>Default</span></figcaption></figure>
-    <figure><img src="assets/rods/tryhard.webp" alt="" loading="lazy"><figcaption>Tryhard Rod</figcaption></figure>
-    <figure><img src="assets/rods/pinion_aria.webp" alt="" loading="lazy"><figcaption>Pinion's Aria <span>catches the notes</span></figcaption></figure>
-    <figure><img src="assets/rods/blade_of_glorp.webp" alt="" loading="lazy"><figcaption>Blade Of Glorp <span>laser warnings</span></figcaption></figure>
-    <figure><img src="assets/rods/masterline_rod.webp" alt="" loading="lazy"><figcaption>Masterline Rod</figcaption></figure>
-    <figure><img src="assets/rods/duskwire.webp" alt="" loading="lazy"><figcaption>Duskwire</figcaption></figure>
-    <figure><img src="assets/rods/castbound.webp" alt="" loading="lazy"><figcaption>Castbound</figcaption></figure>
+<section id="rods" class="band">
+  <div class="wrap">
+    <h2>The tackle box</h2>
+    <p class="sub">Any ordinary rod just works. These ones play differently, so each got a closer look. <span class="hint">Scroll →</span></p>
+  </div>
+  <div class="tackle" tabindex="0">
+    <figure><img src="assets/rods/pinion_aria.webp" alt="" loading="lazy"><figcaption>Pinion's Aria<small>catches every falling note</small></figcaption></figure>
+    <figure><img src="assets/rods/blade_of_glorp.webp" alt="" loading="lazy"><figcaption>Blade Of Glorp<small>parks the bar before the laser</small></figcaption></figure>
+    <figure><img src="assets/rods/rhythm_rod.webp" alt="" loading="lazy"><figcaption>Tranquility<small>one tap per note, four lanes</small></figcaption></figure>
+    <figure><img src="assets/rods/stellarwave_melody.webp" alt="" loading="lazy"><figcaption>Stellarwave Melody<small>solves the zodiac order</small></figcaption></figure>
+    <figure><img src="assets/rods/lullaby_rod.webp" alt="" loading="lazy"><figcaption>Lullaby<small>times the swinging hand</small></figcaption></figure>
+    <figure><img src="assets/rods/bellonas_waraxe.webp" alt="" loading="lazy"><figcaption>Bellona's Waraxe<small>two bars, two thumbs</small></figcaption></figure>
+    <figure><img src="assets/rods/halibut_harpoon.webp" alt="" loading="lazy"><figcaption>Halibut Harpoon<small>chases the blue "!"</small></figcaption></figure>
+    <figure><img src="assets/rods/tryhard.webp" alt="" loading="lazy"><figcaption>Tryhard Rod<small>the red one</small></figcaption></figure>
+    <figure><img src="assets/rods/darkheart.webp" alt="" loading="lazy"><figcaption>Darkheart<small>sees through the slash flashes</small></figcaption></figure>
+    <figure><img src="assets/rods/fabulous_rod.webp" alt="" loading="lazy"><figcaption>Fabulous Rod<small>a bar that keeps changing size</small></figcaption></figure>
+    <figure><img src="assets/rods/masterline_rod.webp" alt="" loading="lazy"><figcaption>Masterline Rod<small>both skins</small></figcaption></figure>
+    <figure><img src="assets/rods/duskwire.webp" alt="" loading="lazy"><figcaption>Duskwire<small>a tiny black bar</small></figcaption></figure>
+    <figure><img src="assets/rods/castbound.webp" alt="" loading="lazy"><figcaption>Castbound<small>rainbow bar, sword for a fish</small></figcaption></figure>
     <figure><img src="assets/rods/astraeus_serenade.webp" alt="" loading="lazy"><figcaption>Astraeus Serenade</figcaption></figure>
-    <figure><img src="assets/rods/halibut_harpoon.webp" alt="" loading="lazy"><figcaption>Halibut Harpoon <span>chases the "!"</span></figcaption></figure>
-    <figure><img src="assets/rods/bellonas_waraxe.webp" alt="" loading="lazy"><figcaption>Bellona's Waraxe <span>two bars</span></figcaption></figure>
-    <figure><img src="assets/rods/rhythm_rod.webp" alt="" loading="lazy"><figcaption>Tranquility <span>rhythm lanes</span></figcaption></figure>
-    <figure><img src="assets/rods/lullaby_rod.webp" alt="" loading="lazy"><figcaption>Lullaby <span>clock dial</span></figcaption></figure>
-    <figure><img src="assets/rods/stellarwave_melody.webp" alt="" loading="lazy"><figcaption>Stellarwave Melody <span>zodiac puzzle</span></figcaption></figure>
-    <figure><img src="assets/rods/fabulous_rod.webp" alt="" loading="lazy"><figcaption>Fabulous Rod</figcaption></figure>
     <figure><img src="assets/rods/onirifalx.webp" alt="" loading="lazy"><figcaption>Onirifalx</figcaption></figure>
-    <figure><img src="assets/rods/darkheart.webp" alt="" loading="lazy"><figcaption>Darkheart</figcaption></figure>
-    <figure class="exp"><img src="assets/rods/requiem.webp" alt="" loading="lazy"><figcaption>Requiem <em>Experimental</em></figcaption></figure>
-    <figure class="exp"><img src="assets/rods/oppressor.webp" alt="" loading="lazy"><figcaption>Oppressor <em>Experimental</em></figcaption></figure>
+    <figure class="exp"><img src="assets/rods/requiem.webp" alt="" loading="lazy"><figcaption>Requiem <em>experimental</em><small>taps for the +5% bonus</small></figcaption></figure>
+    <figure class="exp"><img src="assets/rods/oppressor.webp" alt="" loading="lazy"><figcaption>Oppressor <em>experimental</em><small>reels well, parries still miss</small></figcaption></figure>
   </div>
 </section>
 
-<section id="setup" class="wrap">
-  <h2>Setup</h2>
-  <ol class="steps">
-    <li><h3>Install the app</h3><p>Download the APK from the <a href="https://github.com/idea90/lunar-macro/releases/latest">latest release</a> and open it. Android asks once to allow installs from your browser or file manager.</p></li>
-    <li><h3>Turn on taps</h3><p>In the app, tap <em>Tap permission</em> and switch on Lunar Macro under Accessibility. That's how it presses the screen for you.</p></li>
-    <li><h3>Switch on the floating bar</h3><p>Flip <em>Floating bar</em> on and allow the screen share with <strong>Entire screen</strong>. That's how it sees the game.</p></li>
-    <li><h3>Fish</h3><p>Open Fisch, hold your rod by the water and tap <strong>▶</strong> on the floating bar. Tap again to pause, <strong>✕</strong> to stop.</p></li>
-  </ol>
+<section id="setup" class="band">
+  <div class="wrap two">
+    <div>
+      <h2>Four steps,<br><em>then let it fish.</em></h2>
+      <a class="btn btn-moon" href="https://github.com/idea90/lunar-macro/releases/latest">Get the APK</a>
+    </div>
+    <ol class="log">
+      <li><span>01</span><div><strong>Install it.</strong> Open the APK from the latest release. Android asks once to allow it.</div></li>
+      <li><span>02</span><div><strong>Let it tap.</strong> In the app, open <em>Tap permission</em> and switch Lunar Macro on.</div></li>
+      <li><span>03</span><div><strong>Let it see.</strong> Flip <em>Floating bar</em> on and share the <em>Entire screen</em>.</div></li>
+      <li><span>04</span><div><strong>Go fish.</strong> Open Fisch, stand by the water, tap <b>▶</b>. Tap again to pause, <b>✕</b> to stop.</div></li>
+    </ol>
+  </div>
 </section>
 
-<section id="faq" class="wrap">
-  <h2>FAQ</h2>
-  <div class="faq">
-    <details><summary>Does it need root or a PC?</summary><p>No. It's a normal Android app. It sees the game through a screen share and taps through Accessibility, both of which you allow yourself.</p></details>
-    <details><summary>Which phones does it work on?</summary><p>Android 8 or newer. It was tuned on a Pixel 9 (2424×1080). Other screen sizes may need some settings adjusted; if something's off, send a log.</p></details>
-    <details><summary>Is it allowed?</summary><p>Macros are against Roblox's rules, and no macro can promise it won't be noticed. Lunar Macro only looks at the screen and taps it, it doesn't touch the game's memory. Use it at your own risk.</p></details>
-    <details><summary>A rod plays badly. What now?</summary><p>Open the app, tap <em>Export log</em> right after it happens and send the file along with the rod's name. A screenshot of the minigame helps too.</p></details>
-    <details><summary>What does "Experimental" mean?</summary><p>That rod's special mechanic isn't fully handled yet. It still fishes, but expect misses: Oppressor's parries, for example.</p></details>
+<section id="faq" class="band">
+  <div class="wrap two">
+    <h2>Questions,<br><em>answered honestly.</em></h2>
+    <div class="faq">
+      <details><summary>Root? A PC? An emulator?</summary><p>None of them. It's a normal Android app that sees the game through a screen share and taps through Accessibility.</p></details>
+      <details><summary>Will it work on my phone?</summary><p>Android 8 or newer. It was tuned on a Pixel 9 (2424×1080); other screens may need a few settings nudged. If something's off, send a log.</p></details>
+      <details><summary>Is it allowed?</summary><p>Macros are against Roblox's rules, and nobody can promise one won't be noticed. Lunar Macro only reads the screen and taps it, never the game's memory. Your account, your call.</p></details>
+      <details><summary>A rod is acting up.</summary><p>Right after it happens, open the app and tap <em>Export log</em>. Send that file and the rod's name; a screenshot of its minigame helps too.</p></details>
+      <details><summary>What's "experimental"?</summary><p>A rod whose special trick isn't fully figured out yet. It still fishes, just not perfectly. Oppressor's parries, for one.</p></details>
+    </div>
   </div>
 </section>
 
 </main>
 
-<footer class="wrap foot">
-  <p>Lunar Macro is a fan project, not affiliated with or endorsed by Roblox or Fisch's developers (Mobile Game Advertising &amp; More Inc). Inspired by reading <a href="https://github.com/Catman2608/Solar-Fishing">Solar Fishing</a> by Catman2608.</p>
-  <p><a href="https://github.com/idea90/lunar-macro">Source on GitHub</a></p>
+<footer class="foot">
+  <img src="assets/icon.png" alt="" width="40" height="40">
+  <p>A fan project. Not affiliated with or endorsed by Roblox or Fisch's developers (Mobile Game Advertising &amp; More Inc). Inspired by reading <a href="https://github.com/Catman2608/Solar-Fishing">Solar Fishing</a> by Catman2608.</p>
+  <p><a href="https://github.com/idea90/lunar-macro">Source on GitHub</a> · <a href="https://github.com/idea90/lunar-macro/releases/latest">Download</a></p>
 </footer>
 
+<script src="app.js"></script>
 </body>
 </html>
