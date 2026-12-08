@@ -28,13 +28,16 @@ class BallWatchTest {
     }
 
     /** Taps (times) per event: each event = the frames within [from, to] of its time, replayed through a fresh BallWatch. */
-    private fun taps(name: String, events: List<Double>, from: Double, to: Double): List<Double?> {
+    private fun taps(name: String, events: List<Double>, from: Double, to: Double): List<Double?> =
+        taps(name, events.map { it to from }, to)
+
+    private fun taps(name: String, events: List<Pair<Double, Double>>, to: Double): List<Double?> {
         val f = File(dir, "$name.bin"); assumeTrue("missing $f", f.exists())
         val inp = DataInputStream(f.inputStream().buffered(1 shl 20))
         val n = inp.readInt(); val nx = inp.readInt(); val ny = inp.readInt(); repeat(4) { inp.readFloat() }
         val frames = ArrayList<Pair<Double, ByteArray>>()
         repeat(n) { val t = inp.readDouble(); val b = ByteArray(nx * ny); inp.readFully(b); frames += t to b }
-        return events.map { e ->
+        return events.map { (e, from) ->
             val bw = BallWatch(); var tap: Double? = null
             for ((t, b) in frames) if (t in e + from..e + to) {
                 val fire = bw.update(Grid(nx, ny, b), (t * 1e9).toLong())
@@ -60,6 +63,18 @@ class BallWatchTest {
         val hit = r.filterNotNull()
         assertTrue("taps $r", hit.size >= 2)
         for (t in hit) assertTrue("tap $t", t in 0.15..0.45)
+    }
+
+    @Test fun macroRun5BallUnderThePanel() {
+        // rec5 (2026-12-08, tune/rec/rec5.mp4): 7 projectiles, each replayed from its box; times ~ impact.
+        // 20.22 = the ball's streak hung below the dark TAP HERE panel (old rule: no tap, MISS);
+        // 55.46 = dark scene, a creeping dark shape (old rule in the replay: a tap 0.9 s early); no tap is fine there
+        val ev = listOf(10.75 to -1.39, 20.22 to -1.75, 30.55 to -1.42, 37.28 to -1.38, 55.46 to -1.75, 63.6 to -1.38, 72.88 to -1.46)
+        val r = taps("ball_rec5", ev, 0.2)
+        println("rec5 taps vs impact: $r")
+        assertTrue("taps $r", r[1] != null)
+        for ((i, t) in r.withIndex()) if (i != 4) assertTrue("event $i tap $t", t != null && t in -0.35..0.1)
+        assertTrue("early ${r[4]}", r[4] == null || r[4]!! > -0.35)
     }
 
     @Test fun nothingWithoutABall() {

@@ -10,10 +10,13 @@ package dev.fischmacro
  * Grid over the ball's area; background = the brightest each cell has been since [reset] (the camera is still in a
  * reel; whatever was dark there and moved on drops out); ball cells = much darker than that after removing the
  * frame's overall darkening (the scene dims around a projectile). Rows of ball cells form groups; a group must reach
- * into the sky (top <= [SKY]) and be ball-wide per row (median <= [MAX_ROW_CELLS]; whole-width darkening is dropped).
+ * into the sky (top <= [SKY]) and its lowest row must be ball-wide (<= [MAX_ROW_CELLS]). Rows dark almost across the
+ * grid (> [MAX_CELLS]: the TAP HERE panel itself, dark bands) still join a group: in rec5 (2026-12-08) the ball's
+ * streak hung below the panel and was dropped as "not in the sky", so that projectile got no tap.
  * Bottom = the lowest such group's lower edge. Tap when it has passed [TAP_Y], dropped [FALL_DROP] within
  * [FALL_WINDOW_MS], and its last [STEPS] steps were each a real small move down (a merge with a still dark patch
- * jumps; a still bottom doesn't move). Python twin: tune/ball_sim.py (MAXBG=1, TAPY=0.5, WMODE=1, K=2).
+ * jumps; a still bottom doesn't move; a creeping dark shape is too slow). Python twin: tune/ball_sim.py
+ * (MAXBG=1, TAPY=0.5, WMODE=3, K=2, WIDECONN=1, WIN=0.25, MINSTEP=0.01).
  * Replayed: hand2 4/5 tapped during the fall (0.10-0.27 s before the flash), macro3 2/4 just after the fall started,
  * none early, wherever the background starts.
  */
@@ -46,20 +49,21 @@ class BallWatch {
             if (diff[k] - shift > DARKER && g[k] < DARK) rowN[k / NX]++
             if (g[k] > b[k]) b[k] = g[k]
         }
-        for (j in 0 until NY) if (rowN[j] > MAX_CELLS) rowN[j] = 0
-        // groups of rows with ball cells (gaps of up to 3 rows); keep those reaching into the sky, ball-wide
+        // rows darker almost across the grid (the TAP HERE panel, a dark band) aren't ball, but they still connect a
+        // ball hanging below them to the sky
+        fun present(r: Int) = rowN[r] >= MIN_CELLS
+        // groups of rows with ball cells (gaps of up to 3 rows); keep those reaching into the sky that end ball-wide
         var bot = Float.NaN
         var j = 0
         while (j < NY) {
-            if (rowN[j] < MIN_CELLS) { j++; continue }
+            if (!present(j)) { j++; continue }
             val a = j; var last = j; var k = j + 1
-            while (k < NY && k - last <= 3) { if (rowN[k] >= MIN_CELLS) last = k; k++ }
+            while (k < NY && k - last <= 3) { if (present(k)) last = k; k++ }
             j = last + 1
             if (last - a + 1 < MIN_ROWS) continue
             val top = Y0 + a.toFloat() / NY * (Y1 - Y0)
             if (top > SKY) continue
-            val counts = IntArray(last - a + 1) { rowN[a + it] }.also { it.sort() }
-            if (counts[counts.size / 2] > MAX_ROW_CELLS) continue
+            if (rowN[last] > MAX_ROW_CELLS) continue     // its lower end must be ball-wide
             val lower = Y0 + (last + 1f) / NY * (Y1 - Y0)
             if (bot.isNaN() || lower > bot) bot = lower
         }
@@ -96,8 +100,8 @@ class BallWatch {
         const val SKY = 0.45f                            // the falling ball hangs from up here
         const val MAX_ROW_CELLS = 30
         const val TAP_Y = 0.50f                          // its lowest edge (the bar is at ~0.83)
-        const val FALL_DROP = 0.10f; const val FALL_WINDOW_MS = 400L
-        const val STEPS = 2; const val MIN_STEP = 0.005f; const val MAX_STEP = 0.08f
+        const val FALL_DROP = 0.10f; const val FALL_WINDOW_MS = 250L   // real falls: 1.3-2.7 h/s
+        const val STEPS = 2; const val MIN_STEP = 0.01f; const val MAX_STEP = 0.08f
         const val HIST = 32
     }
 }
