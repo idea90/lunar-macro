@@ -40,6 +40,9 @@ class BarTracker(private val xs: Float, private val xe: Float, private val accel
     var freezeWidth = false
     /** A screen flash (FlashWatch): don't read this frame, coast on the prediction and keep the last fish. */
     var blind = false
+    /** Another way to read the bar centre near the prediction (arg), null = not seen. While set, it replaces the
+     *  colour and box readings (Noiseform zones: ZoneWatch.readEnds). */
+    var altRead: ((Pixels, Float) -> Float?)? = null
 
     /** For the log: where the reading came from, its score and the press check. */
     var info = ""; private set
@@ -57,6 +60,20 @@ class BarTracker(private val xs: Float, private val xe: Float, private val accel
             bar = p; vel = predVel; goodNs = nowNs     // keep following, so the reading after the flash is checked against this
             info = "src=blind"
             return ReelReader.Reel(fish, p, if (lockedWidth.isNaN()) width else lockedWidth)
+        }
+        val alt = altRead
+        if (alt != null && goodNs != 0L) {
+            // Noiseform zones: colour reading breaks (and the box search locked onto a zone, live 2026-12-08), so
+            // read the bar by its end lines near the prediction; between readings, coast on the prediction.
+            val dtA = if (lastNs == 0L) 0f else (nowNs - lastNs) / 1e9f
+            lastNs = nowNs
+            val p = predict(dtA, nowNs)
+            val ww = if (lockedWidth.isNaN()) width else lockedWidth
+            val x = alt(f, p)
+            if (x != null) { accept(ReelReader.Reel(fish, x, ww), nowNs, false); info = "src=ends"; return ReelReader.Reel(fish, x, ww) }
+            bar = p; vel = predVel; goodNs = nowNs
+            info = "src=pred"
+            return ReelReader.Reel(fish, p, ww)
         }
         val row = Row(f)
         val classic = ReelReader.read(f, xs, xe)

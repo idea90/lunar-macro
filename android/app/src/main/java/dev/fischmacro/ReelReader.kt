@@ -31,6 +31,28 @@ object ReelReader {
     fun resetFish() = lastFish.clear()
 
     /**
+     * The progress bar under the track (standard UI; Dreambreaker video 2026-12-09, full res): rows ~962-968, white fill
+     * (R+G+B ~760) from x 0.4026, empty part dark (~50-130), right end 0.5982. Progress = the first dark pixel after
+     * which >= 90% of the bar stays dark: a sliding "/" shine and the night slashes cross the fill as dark stretches
+     * of 10-20 px, so "first dark stretch" read 0.75 as 0.16 (live run 2026-12-09) and flipped the controls back for
+     * 0.2-0.9 s at a time. The grey head at the fill's end counts as fill. null = no progress bar (left end not white).
+     */
+    fun progress(f: Pixels): Float? {
+        val y = (PROG_Y * f.h).toInt().coerceIn(0, f.h - 1)
+        val x0 = (PROG_X0 * f.w).toInt(); val x1 = (PROG_X1 * f.w).toInt()
+        fun lum(x: Int) = f.pixel(x, y).let { (it shr 16 and 0xFF) + (it shr 8 and 0xFF) + (it and 0xFF) }
+        val head = (0.005f * f.w).toInt().coerceAtLeast(2)
+        var sum = 0; for (x in x0 + head until x0 + 3 * head) sum += lum(x)
+        if (sum < 500 * 2 * head) return null
+        val n = x1 - x0
+        val dark = BooleanArray(n) { lum(x0 + it) < 300 }
+        val suffix = IntArray(n + 1); for (i in n - 1 downTo 0) suffix[i] = suffix[i + 1] + if (dark[i]) 1 else 0
+        for (i in 0 until n) if (dark[i] && suffix[i] >= 0.9f * (n - i)) return i.toFloat() / n
+        return 1f
+    }
+    const val PROG_Y = 0.8935f; const val PROG_X0 = 0.4026f; const val PROG_X1 = 0.5982f
+
+    /**
      * The fish's x from its candidate pixels [xs] on row [y]. One spot = its centre (as before). Several
      * spots used to be AVERAGED, which put the "fish" between the real line and e.g. dark rock seen through
      * Blade Of Glorp's see-through track (log 2026-12-04: readings 0.42-0.53 with the real fish still at

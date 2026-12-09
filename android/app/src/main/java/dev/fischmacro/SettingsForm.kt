@@ -332,7 +332,7 @@ object SettingsForm {
             setOnClickListener { if (!isActive) switchTo(name) }
             // The tile: res/drawable-nodpi/rod_<config name>.webp, crops of the user's own screenshots (sources in
             // art/tiles/); configs without one (custom ones) get their first letter.
-            val preview = ctx.resources.getIdentifier("rod_" + name.lowercase().replace(Regex("[^a-z0-9]+"), "_").trim('_'),
+            val preview = ctx.resources.getIdentifier("rod_" + name.lowercase().replace("'", "").replace(Regex("[^a-z0-9]+"), "_").trim('_'),
                 "drawable", ctx.packageName)
             val tile: View = if (preview != 0) object : android.widget.ImageView(ctx) {
                 override fun onMeasure(w: Int, h: Int) { super.onMeasure(w, h); setMeasuredDimension(measuredWidth, measuredWidth / 3) }

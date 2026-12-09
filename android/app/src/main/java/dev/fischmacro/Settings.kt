@@ -100,6 +100,10 @@ object Settings {
         Field("rhythmOffsetMs", "Rhythm", "Tap timing (ms)", "Each note is tapped once, when it's predicted to reach its ring, shifted by this. Negative = earlier. Raise if you get Good/Bad from tapping early, lower if late.", "-50", Kind.NUMBER),
         Field("laserPark", "Reel control", "Laser warning (Blade Of Glorp)", "When the lime ! flashes in the middle of the screen, park the bar still on the fish so it stays in the bar through the laser strike (+10% progress).",
             "off", Kind.CHOICE, listOf("off" to "Off", "on" to "On")),
+        Field("zones", "Reel control", "Zones (Noiseform)", "When a warning shape flashes in the middle of the screen (black ▲, white □ or green ●), steer the bar onto the zone with that shape before the beam strikes (+20% progress; a wrong zone costs control).",
+            "off", Kind.CHOICE, listOf("off" to "Off", "on" to "On")),
+        Field("flipAtProgress", "Reel control", "Controls flip at progress (Dreambreaker)", "Dreambreaker: from this much progress (0.4 = 40%) the controls are inverted (hold = left). The macro reads the progress bar and presses the other way while it's at or above this. 0 = off.",
+            "0", Kind.DECIMAL),
         Field("noteChase", "Notes", "Catch falling notes", "Pinion Aria-style rods: catch the ♪ notes falling onto the bar.",
             "off", Kind.CHOICE, listOf("off" to "Off", "on" to "On"), basic = true),
         Field("noteChaseFrom", "Notes", "Start chasing a note at", "How far a note must have fallen (0 = top of search area, 1 = bar) before the bar leaves the fish for it.", "0.3", Kind.DECIMAL),
@@ -242,6 +246,24 @@ object Settings {
         // Light blue bar (179,221,245) on a dark track, solid black fish line: reads exactly like Default
         // (screenshot 2026-12-05: fish 0.500, bar 0.500, w 0.188). Own config for its name and tile.
         "Onirifalx" to mapOf("rodNames" to "Onirifalx") + DEFAULT_REEL,
+        // 2026-12-09 screenshots, all on a dark track. Poseidon's Lance: white bar with a glowing blue middle (the
+        // "highlighted middle": fish there = 35%/s impale, +2%), grey fish line 434B5B; Chrysalis: lilac bar, black
+        // fish line - both read like Default (own configs for name and tile). Rainbow Cluster: very wide pastel bar,
+        // WHITE fish line (234,234,234; rows 866-930, nothing else that white on the bar row).
+        "Poseidon's Lance" to mapOf("rodNames" to "Poseidon's Lance") + DEFAULT_REEL,
+        // Bar white (241) with the fish inside, brown (~81,68,56; R+G+B ~205, below Default's 215, hence 150) with it
+        // outside, on a near-black track (83-110); fish line 434B5B. From 40% progress the input is inverted (wiki;
+        // hand video + touches 2026-12-09: presses moved the bar the normal way in 65-76% of frames at 20-35% progress,
+        // the other way at 40-45%) and back to normal below it.
+        "Dreambreaker" to mapOf("rodNames" to "Dreambreaker", "barBrightness" to "150", "flipAtProgress" to "0.4") + DEFAULT_REEL,
+        "Chrysalis" to mapOf("rodNames" to "Chrysalis") + DEFAULT_REEL,
+        "Rainbow Cluster Rod" to mapOf("rodNames" to "Rainbow Cluster Rod", "fishColors" to "EAEAEA:12",
+            "fishCheckUp" to "0.015") + DEFAULT_REEL,   // bar row 884: 16 px up = 868, 40 down = 924, inside the line
+        // Bright green bar (R+G+B ~470-540 on row 0.833) with dark arrows on a green-lit track (155-250, above the
+        // default 215), dark green fish line (~14,58,34; rows 868-934, so a short check: 27 px up, 19 down).
+        // The arrows split the bright run: centre exact, width short. Screenshot 2026-12-08.
+        "Noiseform" to mapOf("rodNames" to "Noiseform", "reelY" to "0.833", "barBrightness" to "400",
+            "fishColors" to "0E3A22:16", "fishCheckUp" to "0.025", "fishCheckDown" to "0.018", "zones" to "on") + DEFAULT_REEL,
         // Small near-black bar (12-22) with white arrows on a see-through grey track (71,82,75); the fish line's core
         // is just as black (17,17,17), so it's only told apart above/below the bar (fish check 27 px up, 30 down).
         // Bar by darkness like Duskwire. The three black hearts are Dark Heart stacks (wiki: slashes while the fish is
@@ -269,7 +291,11 @@ object Settings {
         // (2026-12-02 screenshots, calib/rods/Screenshot_20261202-2143*.)
         "Masterline Rod" to mapOf("rodNames" to "Masterline Rod", "reelY" to "0.8324", "reelYAlt" to "0.8625",
             "barMode" to "pale", "barBrightness" to "245", "biteTimeoutS" to "6", "barRedness" to "80", "trackDark" to "0", "fishColors" to "FFFFFF:6, 434B5B:20",
-            "fishCheckUp" to "0.026", "fishCheckDown" to "0.001") + DEFAULT_REEL,
+            "fishCheckUp" to "0.026", "fishCheckDown" to "0.001",
+            // Mastery copies 1-3 owned rods' passives every 5 min (wiki): run their watchers too. Tested on both skins'
+            // videos: no laser/record trigger and no zone target during reels. Parry stays off: its marker search
+            // finds "brackets" all over the pale track (25 false starts). Steer off the record, like Record Breaker.
+            "laserPark" to "on", "zones" to "on", "recordCheck" to "on", "recordLeadMs" to "80", "holdX" to "0.22", "holdY" to "0.90") + DEFAULT_REEL,
         // Black bar (grey -> black gradient, only ~0.054 wide) on a see-through dark track (R+G+B ~103-110),
         // white fish line with a music note. Bar = R+G+B <= 85, which skips the bar's grey left end: the centre
         // reads ~0.004 right, corrected by bias (2026-12-02 screenshot, calib/rods/Screenshot_20261202-221649).
@@ -460,6 +486,37 @@ object Settings {
         val v2 = File(dir, ".configs_v2")
         if (v2.exists()) {
             if (!configFile(ctx, DEFAULT_CONFIG).exists()) writeConfig(ctx, DEFAULT_CONFIG, presetValues(DEFAULT_CONFIG))
+            // v39: the Dreambreaker config.
+            val v39 = File(dir, ".configs_v39")
+            if (!v39.exists()) {
+                if (!configFile(ctx, "Dreambreaker").exists()) writeConfig(ctx, "Dreambreaker", presetValues("Dreambreaker"))
+                v39.writeText("1")
+            }
+            // v38: Poseidon's Lance, Chrysalis and Rainbow Cluster Rod configs.
+            val v38 = File(dir, ".configs_v38")
+            if (!v38.exists()) {
+                for (n in listOf("Poseidon's Lance", "Chrysalis", "Rainbow Cluster Rod"))
+                    if (!configFile(ctx, n).exists()) writeConfig(ctx, n, presetValues(n))
+                v38.writeText("1")
+            }
+            // v37: Masterline's mastery copies other rods' passives - their watchers on, press off the record.
+            val v37 = File(dir, ".configs_v37")
+            if (!v37.exists()) {
+                if (configFile(ctx, "Masterline Rod").exists()) {
+                    val cur = readConfig(ctx, "Masterline Rod").toMutableMap()
+                    for (k in listOf("laserPark", "zones", "recordCheck")) if (cur[k] != "on") cur[k] = "on"
+                    if (cur["recordLeadMs"] == null || cur["recordLeadMs"] == "100") cur["recordLeadMs"] = "80"
+                    if ((cur["holdX"] ?: "0.5") == "0.5" && (cur["holdY"] ?: "0.5") == "0.5") { cur["holdX"] = "0.22"; cur["holdY"] = "0.90" }
+                    writeConfig(ctx, "Masterline Rod", cur)
+                }
+                v37.writeText("1")
+            }
+            // v36: the Noiseform config.
+            val v36 = File(dir, ".configs_v36")
+            if (!v36.exists()) {
+                if (!configFile(ctx, "Noiseform").exists()) writeConfig(ctx, "Noiseform", presetValues("Noiseform"))
+                v36.writeText("1")
+            }
             // v35: Record Breaker taps 20 ms later (its Hits at lead 100 all landed before the yellow).
             val v35 = File(dir, ".configs_v35")
             if (!v35.exists()) {
@@ -812,6 +869,10 @@ object Settings {
         File(dir, ".configs_v33").writeText("1")
         File(dir, ".configs_v34").writeText("1")
         File(dir, ".configs_v35").writeText("1")
+        File(dir, ".configs_v36").writeText("1")
+        File(dir, ".configs_v37").writeText("1")
+        File(dir, ".configs_v38").writeText("1")
+        File(dir, ".configs_v39").writeText("1")
     }
 
     private fun parseColors(v: String): List<Pair<Int, Int>> = v.split(",").mapNotNull { part ->
@@ -879,6 +940,8 @@ object Settings {
     val afterCatchMs get() = l("afterCatchMs")
     val noteChase get() = text("noteChase") == "on"
     val laserPark get() = text("laserPark") == "on"
+    val zones get() = text("zones") == "on"
+    val flipAtProgress get() = f("flipAtProgress")
     val noteColors get() = parseColors(text("noteColors"))
     val noteMemoryMs get() = l("noteMemoryMs")
     val noteChaseFrom get() = f("noteChaseFrom")

@@ -85,6 +85,29 @@ class ReelReaderTest {
     /** Darkheart (2026-12-05): near-black bar 1114..1309 px with white arrows, black fish line at ~1211. */
     @Test fun darkheart() = reel("darkheart_091735", "Darkheart", 0.500f, 0.500f)
 
+    /** Noiseform (2026-12-08): bright green bar 1059..1364 px with dark arrows on a green-lit track, dark fish line at 1208..1215. */
+    @Test fun noiseform() = reel("noiseform_195808", "Noiseform", 0.500f, 0.500f)
+    @Test fun noiseformIdle() { assertNull(read("fake_noiseform_idle", "Noiseform")) }
+
+    /** 2026-12-09 screenshots: Poseidon's Lance (white bar 1071..1352, blue glowing middle, grey fish line 434B5B),
+     *  Rainbow Cluster (pastel bar 971..1452, white fish line), Chrysalis (lilac bar 1014..1409, black fish line). */
+    @Test fun poseidonsLance() = reel("poseidon_184059", "Poseidon's Lance", 0.500f, 0.500f)
+    @Test fun rainbowCluster() = reel("rainbow_184116", "Rainbow Cluster Rod", 0.500f, 0.500f)
+    @Test fun chrysalis() = reel("chrysalis_184132", "Chrysalis", 0.500f, 0.500f)
+    /** Dreambreaker (hand video 2026-12-09, full-res frames): white bar 971..1452 with the fish inside; brown bar
+     *  784..1264 with the fish (1609..1618) outside. Progress bar: 19% and 43%. */
+    @Test fun dreambreaker() {
+        reel("dreambreaker_t16", "Dreambreaker", 0.500f, 0.4998f)
+        reel("dreambreaker_t26", "Dreambreaker", 0.6656f, 0.4224f)
+        assertNull("Default can't see the brown bar", read("dreambreaker_t26", "Default"))
+        assertEquals(0.19f, ReelReader.progress(load("dreambreaker_t16"))!!, 0.02f)
+        assertEquals(0.43f, ReelReader.progress(load("dreambreaker_t26"))!!, 0.02f)
+        assertNull("no progress bar on an idle screen", ReelReader.progress(load("fake_noiseform_idle")))
+    }
+
+    /** A white fish colour must not turn menus/hotbar text into a "reel". */
+    @Test fun rainbowNotAReel() { for (c in listOf("fake_hotbar", "fake_b0", "fake_noiseform_idle", "fake_duskwire_idle")) assertNull(c, read(c, "Rainbow Cluster Rod")) }
+
     @Test fun glorpScreenshotLime() = reel("glorp_175136", "Blade Of Glorp", 0.500f, 0.495f)
 
     /** Synthetic Glorp frame like the 2026-12-04 video: lime bar 0.55-0.675, thin tall fish line at 0.608,

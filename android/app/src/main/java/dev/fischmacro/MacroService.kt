@@ -1061,6 +1061,14 @@ class MacroService : Service() {
         val record = if (Settings.recordCheck) RecordWatch(Settings.recordLeadMs) else null
         var recordTapNow = false
         var recordShowing = false
+        // Noiseform: steer the bar onto the zone shaped like the flashing warning before the beam strikes.
+        val zone = if (Settings.zones) ZoneWatch(Settings.reelY, Settings.reelXStart, Settings.reelXEnd) else null
+        var zoneLog = ""
+        // Dreambreaker: from 40% progress the input is inverted (and normal again below) - press the other way.
+        val flipAt = Settings.flipAtProgress
+        var flipped = false
+        var flipVotes = 0      // frames in a row disagreeing with `flipped` (2 = switch)
+        val zoneEnds: ((Pixels, Float) -> Float?)? = zone?.let { z -> { f, pred -> z.readEnds(f, pred) } }
         val flash = FlashWatch()
         var holdBlockedUntil = 0L
         var lastPhase = LaserWatch.Phase.NONE
@@ -1074,16 +1082,27 @@ class MacroService : Service() {
                     val strike = laser?.update(f, frameNs) == LaserWatch.Phase.STRIKE
                     if (parry?.update(f, frameNs) == true) parryTapNow = true
                     if (record?.update(f, frameNs) == true) recordTapNow = true
+                    zone?.update(f, frameNs)
                     // Oppressor: around a projectile the bar turns dark (unreadable) - coast on the prediction.
                     val parrying = parry?.active == true
+                    // Noiseform: zones and icons on the track break up the bar's reading - coast too.
+                    val zoning = zone?.target != null
                     tracker?.let {
-                        it.gapMs = if (strike) LaserWatch.GAP_MS else if (parrying) ParryWatch.GAP_MS else BarTracker.GAP_MS
-                        it.freezeWidth = strike || parrying
+                        it.gapMs = if (zoning) ZoneWatch.GAP_MS else if (strike) LaserWatch.GAP_MS else if (parrying) ParryWatch.GAP_MS else BarTracker.GAP_MS
+                        it.freezeWidth = strike || parrying || zoning
+                        it.altRead = if (zoning) zoneEnds else null
                     }
                     // Whole-screen flashes (slashes): read blind, coasting on the prediction.
                     val blind = flash.update(f, frameNs)
                     tracker?.blind = blind
                     val reel = if (tracker != null) tracker.update(f, frameNs, lastHold) else if (blind) null else ReelReader.read(f)
+                    if (flipAt > 0f && !blind) {
+                        val p = ReelReader.progress(f)
+                        // a little margin each way so it doesn't flicker right at the threshold
+                        val want = p?.let { if (flipped) it >= flipAt - 0.02f else it >= flipAt + 0.01f }
+                        if (want != null && want != flipped) { if (++flipVotes >= 2) { flipped = want; flipVotes = 0; LogBook.d(TAG, "controls ${if (want) "inverted" else "normal"} (progress %.2f)".format(p)) } }
+                        else flipVotes = 0
+                    }
                     Triple(reel, if (chaseNotes && reel != null) findNote(f, reel.fish, noteColors) else null,
                         hotbarBack(f))
                 }?.getOrNull() ?: break
@@ -1098,6 +1117,17 @@ class MacroService : Service() {
                     t.hold(ParryWatch.TAP_X, ParryWatch.TAP_Y, ParryWatch.TAP_MS)
                     lastHold = false
                     holdBlockedUntil = now + (ParryWatch.TAP_MS + 30) * 1_000_000L
+                }
+                if (zone != null) {
+                    val key = if (!zone.active) "" else "${zone.kind}/${zone.zones != null}"
+                    if (key != zoneLog) {
+                        LogBook.d(TAG, when {
+                            key.isEmpty() -> "zones: over"
+                            zone.zones == null -> "zones: warning ${zone.kind}"
+                            else -> zone.zones!!.let { z -> "zones: ▲%.3f □%.3f ●%.3f -> %.3f".format(z[0], z[1], z[2], zone.target ?: -1f) }
+                        })
+                        zoneLog = key
+                    }
                 }
                 if (record != null && record.showing != recordShowing) { recordShowing = record.showing; LogBook.d(TAG, "record: ${if (recordShowing) "showing" else "gone"}") }
                 if (recordTapNow) {
@@ -1140,7 +1170,7 @@ class MacroService : Service() {
                     if (fallen >= if (far) chaseFrom / 2 else chaseFrom) { lastNoteX = nx; lastNoteAt = now }
                 }
                 val chasing = chaseNotes && (now - lastNoteAt) / 1_000_000 <= noteMemory
-                val fishX = parry?.target ?: if (chasing) lastNoteX else r.fish
+                val fishX = zone?.target ?: parry?.target ?: if (chasing) lastNoteX else r.fish
                 val barX = r.bar
                 if (!prevBar.isNaN()) {
                     val dt = (now - prevT) / 1e9f
@@ -1153,11 +1183,12 @@ class MacroService : Service() {
                 val phase = laser?.phase ?: LaserWatch.Phase.NONE
                 if (phase != lastPhase) { LogBook.d(TAG, "laser: $phase"); lastPhase = phase }
                 val hold = if (pulse != null) pulse.step(now, barX, vel, fishX - Settings.bias, r.barWidth, bangHold,
-                    park = phase == LaserWatch.Phase.WARNING || parry?.active == true,
+                    park = phase == LaserWatch.Phase.WARNING || parry?.active == true || zone?.target != null,
                     // Requiem: each press/release with the fish on the bar = +5% progress -> switch fast there
                     bonusMs = if (Settings.inputBonus && abs(e) < r.barWidth * 0.45f) Settings.inputBonusMs else 0L) else bangHold
                 if (now >= holdBlockedUntil) {
-                    t.setHolding(hold, Settings.holdX, Settings.holdY)
+                    // lastHold stays the intended push (right = true): the tracker's physics and PulseReel think in that.
+                    t.setHolding(if (flipped) !hold else hold, Settings.holdX, Settings.holdY)
                     lastHold = hold
                 }
                 if (Config.REEL_DEBUG_LOG) LogBook.d(REEL_TAG,
@@ -1165,6 +1196,8 @@ class MacroService : Service() {
                         r.fish, noteX?.let { "%.3f@%.2f".format(it.first, it.second) } ?: "-", barX, r.barWidth, vel, e, hold,
                         (pulse?.let { " mode=${if (it.hover) "hover" else "chase"} duty=%.2f".format(it.duty) } ?: "") +
                         (if (phase != LaserWatch.Phase.NONE) " laser=$phase" else "") +
+                        (zone?.target?.let { " zone=${zone.kind} target=%.3f".format(it) } ?: "") +
+                        (if (flipped) " flipped" else "") +
                         (if (parry?.active == true) " parry target=%.3f w=%.3f ball=%.2f".format(parry.target ?: -1f, parry.markerW, parry.ballBottom) else "") +
                         (tracker?.let { " " + it.info } ?: "")))
             }
