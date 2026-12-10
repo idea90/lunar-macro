@@ -280,7 +280,8 @@ class TapService : AccessibilityService() {
             val mode = if (Settings.minigame == "clock")
                 Settings.fields.first { it.key == "lullabyMode" }.options.firstOrNull { it.first == Settings.lullabyMode }?.second
             else null
-            stripText.text = listOfNotNull(name, mode).joinToString("  ·  ")
+            // Second line: catches per hour and average reel time this session (SessionStats).
+            stripText.text = listOfNotNull(listOfNotNull(name, mode).joinToString("  ·  "), SessionStats.short()).joinToString("\n")
         }
     }
 
@@ -380,7 +381,7 @@ class TapService : AccessibilityService() {
             textSize = 10f
             setTextColor(Color.rgb(220, 223, 228))
             typeface = android.graphics.Typeface.create("sans-serif-medium", android.graphics.Typeface.NORMAL)
-            maxLines = 1
+            maxLines = 2
             maxWidth = (Screen.landscapeSize(this@TapService).first * 0.11f).toInt()   // stays clear of the play area
             ellipsize = android.text.TextUtils.TruncateAt.END
             setPadding(px(10f), px(3f), px(10f), px(3f))

@@ -63,7 +63,7 @@ object Settings {
             "color", Kind.CHOICE, listOf("color" to "Colour", "contrast" to "Stands out", "blade" to "Blade (Oppressor)")),
         Field("fishContrast", "Reel bar", "Fish stand-out strength", "Stands-out mode only: how different (R+G+B) from the bar around it the fish must be.", "150", Kind.NUMBER),
         Field("barMode", "Reel bar", "Find the bar by", "Brightness: bar is brighter than the track (most rods). Edges: bar has glowing edges in a set colour (Pinion Aria, whose bar goes darker than the track).",
-            "brightness", Kind.CHOICE, listOf("brightness" to "Brightness", "edges" to "Glowing edges", "dark" to "Darkness", "pale" to "Pale (Masterline)")),
+            "brightness", Kind.CHOICE, listOf("brightness" to "Brightness", "edges" to "Glowing edges", "dark" to "Darkness", "pale" to "Pale (Masterline)", "warm" to "Tan/orange (MiguRod)")),
         Field("barTracking", "Reel bar", "Bar tracking", "Smart: also predict where the bar goes from your presses, skip readings that jump away from that, and fill short gaps (up to 150 ms) with the prediction. Classic: read the bar fresh every frame.",
             "smart", Kind.CHOICE, listOf("smart" to "Smart", "classic" to "Classic")),
         Field("recordReels", "Reel bar", "Record reels (debug builds)", "Saves every reel round's bar rows to reel_rec/ for testing the bar tracker on the laptop. ~15 MB per reel. Does nothing in release builds.",
@@ -83,6 +83,9 @@ object Settings {
         Field("parry", "Reel control", "Parry (Oppressor)", "Oppressor: when TAP HERE shows, steer the bar onto the projectile's landing marker and tap the box just before it lands (a miss costs control, progress and a 2 s stun).",
             "off", Kind.CHOICE, listOf("off" to "Off", "on" to "On")),
         Field("parryDelayMs", "Reel control", "Parry: extra wait (ms)", "The tap goes when the marker's brackets have closed on it (~0.1-0.4 s before it lands). Add a little if parries say MISS because the tap came too early.", "0", Kind.NUMBER),
+        Field("miguWatch", "Reel control", "Dodge + counterattack (MiguRod)", "MiguRod with its mastery: keep the bar off the red \"!\" marks before the slashes land, and tap TAP when the meter's line reaches the centre (up to +20% progress).",
+            "off", Kind.CHOICE, listOf("off" to "Off", "on" to "On")),
+        Field("miguLeadMs", "Reel control", "Counterattack tap lead (ms)", "Tap this long before the line reaches the centre (covers the phone's delay).", "80", Kind.NUMBER),
         Field("recordCheck", "Reel control", "Record check (Record Breaker)", "Record Breaker: when the record shows, tap it as the white marker reaches the yellow part of the arc (Crit; pink = Hit). A missed check costs 9% progress and slows the bar.",
             "off", Kind.CHOICE, listOf("off" to "Off", "on" to "On")),
         Field("recordLeadMs", "Reel control", "Record: tap lead (ms)", "How early to tap before the marker reaches the yellow (touch + game delay). Raise it if taps land past the yellow, lower it if before.", "100", Kind.NUMBER),
@@ -251,6 +254,14 @@ object Settings {
         // fish line - both read like Default (own configs for name and tile). Rainbow Cluster: very wide pastel bar,
         // WHITE fish line (234,234,234; rows 866-930, nothing else that white on the bar row).
         "Poseidon's Lance" to mapOf("rodNames" to "Poseidon's Lance") + DEFAULT_REEL,
+        // Tan bread bar (246,202,150 / stripes 232,155,98) on a RED track (232,92,97: as bright as the bar, so the bar is
+        // found by colour: barMode=warm, longest run - edges mode took a slash's orange debris as the bar's end), pale-pink fish pole (252,213,198; rows 866-932, taller than the track). Mastery:
+        // bar +50% speed (physics x1.5, not measured), Chimera's Wrath slashes to dodge + the counterattack meter
+        // (MiguWatch). Presses at (0.22, 0.90): the TAP box covers the middle of the screen. Hand video 2026-12-09.
+        "MiguRod" to mapOf("rodNames" to "MiguRod", "reelY" to "0.833", "barMode" to "warm", "trackDark" to "0",
+            "fishColors" to "FCD5C6:25", "fishCheckUp" to "0.025", "fishCheckDown" to "0.025",
+            "reelStyle" to "pulse", "accelHold" to "0.70", "accelRelease" to "0.84", "latency" to "0.10",
+            "holdX" to "0.22", "holdY" to "0.90", "miguWatch" to "on", "miguLeadMs" to "80"),
         // Bar white (241) with the fish inside, brown (~81,68,56; R+G+B ~205, below Default's 215, hence 150) with it
         // outside, on a near-black track (83-110); fish line 434B5B. From 40% progress the input is inverted (wiki;
         // hand video + touches 2026-12-09: presses moved the bar the normal way in 65-76% of frames at 20-35% progress,
@@ -486,6 +497,12 @@ object Settings {
         val v2 = File(dir, ".configs_v2")
         if (v2.exists()) {
             if (!configFile(ctx, DEFAULT_CONFIG).exists()) writeConfig(ctx, DEFAULT_CONFIG, presetValues(DEFAULT_CONFIG))
+            // v40: the MiguRod config.
+            val v40 = File(dir, ".configs_v40")
+            if (!v40.exists()) {
+                if (!configFile(ctx, "MiguRod").exists()) writeConfig(ctx, "MiguRod", presetValues("MiguRod"))
+                v40.writeText("1")
+            }
             // v39: the Dreambreaker config.
             val v39 = File(dir, ".configs_v39")
             if (!v39.exists()) {
@@ -873,6 +890,7 @@ object Settings {
         File(dir, ".configs_v37").writeText("1")
         File(dir, ".configs_v38").writeText("1")
         File(dir, ".configs_v39").writeText("1")
+        File(dir, ".configs_v40").writeText("1")
     }
 
     private fun parseColors(v: String): List<Pair<Int, Int>> = v.split(",").mapNotNull { part ->
@@ -910,6 +928,7 @@ object Settings {
     val barByDark get() = text("barMode") == "dark"
     /** Pale mode (Masterline's default skin): the bar's brightest channel >= barBrightness and its darkest >= 170. */
     val barByPale get() = text("barMode") == "pale"
+    val barByWarm get() = text("barMode") == "warm"
     val smartBar get() = text("barTracking") == "smart"
     val trackDarkShare get() = f("trackDark")
     val reelYAlt get() = f("reelYAlt")
@@ -931,6 +950,8 @@ object Settings {
     val parry get() = text("parry") == "on"
     val parryDelayMs get() = l("parryDelayMs")
     val recordCheck get() = text("recordCheck") == "on"
+    val miguWatch get() = text("miguWatch") == "on"
+    val miguLeadMs get() = l("miguLeadMs")
     val recordLeadMs get() = l("recordLeadMs")
     val inputBonusMs get() = l("inputBonusMs")
     val bias get() = f("bias")

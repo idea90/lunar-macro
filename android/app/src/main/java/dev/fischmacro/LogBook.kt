@@ -43,6 +43,7 @@ object LogBook {
         appendLine("App ${pi?.versionName ?: "?"}${if (ctx.applicationInfo.flags and android.content.pm.ApplicationInfo.FLAG_DEBUGGABLE != 0) " (debug)" else ""}  ·  ${Build.MANUFACTURER} ${Build.MODEL}  ·  Android ${Build.VERSION.RELEASE} (API ${Build.VERSION.SDK_INT})")
         appendLine("Active config: $active  ·  auto-pick ${if (Settings.autoConfig(ctx)) "on" else "off"}  ·  quick cast ${if (Settings.quickCast(ctx)) "on" else "off"}")
         appendLine("Macro: ${MacroService.instance?.let { if (it.paused) "paused" else "running" } ?: "stopped"}  ·  taps ${if (TapService.instance != null) "on" else "off"}")
+        appendLine("Session: ${SessionStats.line()}")
         appendLine()
         appendLine("== Config \"$active\"")
         runCatching { File(Settings.profilesDir(ctx), "$active.properties").readText() }.getOrNull()?.let { append(it) }

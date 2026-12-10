@@ -178,10 +178,10 @@ class BarTracker(private val xs: Float, private val xe: Float, private val accel
         val lum = IntArray(x1 - x0 + 1) { lum(f.pixel(x0 + it, y)) }
         val byEdges = Settings.barByEdges
         val edgeColors = Settings.barEdgeColor
-        val bright = Settings.barBrightness; val red = Settings.barRedness; val dark = Settings.barByDark; val pale = Settings.barByPale
+        val bright = Settings.barBrightness; val red = Settings.barRedness; val dark = Settings.barByDark; val pale = Settings.barByPale; val warm = Settings.barByWarm
         /** Prefix sums of "bar pixel" on the centre row (brightness mode). */
         val barPre = IntArray(lum.size + 1).also { p ->
-            for (i in lum.indices) p[i + 1] = p[i] + if (!byEdges && ReelReader.barPixel(f.pixel(x0 + i, y), bright, red, dark, pale)) 1 else 0
+            for (i in lum.indices) p[i + 1] = p[i] + if (!byEdges && ReelReader.barPixel(f.pixel(x0 + i, y), bright, red, dark, pale, warm)) 1 else 0
         }
 
         fun lum(c: Int) = (c shr 16 and 0xFF) + (c shr 8 and 0xFF) + (c and 0xFF)

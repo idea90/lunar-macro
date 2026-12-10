@@ -107,6 +107,7 @@ object ReelReader {
         val byEdges = Settings.barByEdges
         val byDark = Settings.barByDark
         val byPale = Settings.barByPale
+        val byWarm = Settings.barByWarm
         val edgeColors = Settings.barEdgeColor
         var edgeMin = Int.MAX_VALUE; var edgeMax = -1; var edgeN = 0
         var fishN = 0; var barSum = 0L; var barN = 0
@@ -132,7 +133,7 @@ object ReelReader {
                     if (x > edgeMax) edgeMax = x
                     edgeN++
                 }
-            } else if (barPixel(c, barBright, barRed, byDark, byPale)) {
+            } else if (barPixel(c, barBright, barRed, byDark, byPale, byWarm)) {
                 barSum += x; barN++
                 // Longest run of bar pixels (gaps up to RUN_GAP for the fish line and the arrows).
                 if (runStart < 0 || x - runLast > runGap) { runStart = x; runN = 0 }
@@ -290,10 +291,18 @@ object ReelReader {
 
     /** Bright bars (white, blue...) by brightness; red bars (Tryhard) by how red they are. */
     /** A bar pixel by the config's rule: darkness mode = at most [bright] R+G+B, else [isBar]. */
-    internal fun barPixel(c: Int, bright: Int, red: Int, dark: Boolean, pale: Boolean = false): Boolean =
-        if (dark) (c shr 16 and 0xFF) + (c shr 8 and 0xFF) + (c and 0xFF) <= bright
+    internal fun barPixel(c: Int, bright: Int, red: Int, dark: Boolean, pale: Boolean = false, warm: Boolean = false): Boolean =
+        if (warm) isWarm(c)
+        else if (dark) (c shr 16 and 0xFF) + (c shr 8 and 0xFF) + (c and 0xFF) <= bright
         else if (pale) isPale(c, bright) || (red > 0 && isBar(c, Int.MAX_VALUE, red))
         else isBar(c, bright, red)
+
+    /** MiguRod's tan/orange bread bar on a red track as bright as it: green clearly above blue (the red track has
+     *  them about equal: 232,92,97), not dark. */
+    internal fun isWarm(c: Int): Boolean {
+        val r = c shr 16 and 0xFF; val g = c shr 8 and 0xFF; val b = c and 0xFF
+        return r >= 190 && g >= 110 && g - b >= 25
+    }
 
     /** Masterline's default bar (cream -> cyan): one channel near 255 and none below [Config.PALE_MIN]. Its light-grey
      *  track peaks at ~233, and Lucis's gold beads have a low blue channel, so neither counts. */

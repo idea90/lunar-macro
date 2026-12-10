@@ -194,10 +194,12 @@ class MacroService : Service() {
     private fun loop() {
         try {
             Settings.load(this)
+            SessionStats.reset()
             Thread.sleep(Settings.startDelayMs)
             while (running) {
                 if (paused) { pauseCapture(); continue }
                 Settings.load(this)
+                val roundStart = System.currentTimeMillis()
                 // Reading the rod name (OCR) every round is slow: do it every few rounds, or when no
                 // hotbar slot is selected (rod not in hand).
                 // Also re-read it straight away when a different hotbar slot is selected.
@@ -230,6 +232,11 @@ class MacroService : Service() {
                 }
                 // Cast check self-off: no Power bar seen, yet a real bite came (a minigame of 1.5 s+, not a ghost
                 // reel; or a SHAKE), or no bar two rounds in a row: it can't see the bar here.
+                val roundEnd = System.currentTimeMillis()
+                val gameEnd = if (gameEndedAt in gameStart..roundEnd) gameEndedAt else roundEnd
+                SessionStats.round(Settings.activeProfile(this) ?: Settings.DEFAULT_CONFIG, roundEnd - roundStart,
+                    if (game != Game.NONE) gameEnd - gameStart else null)
+                if (game != Game.NONE) { LogBook.d(TAG, "stats: " + SessionStats.line()); TapService.instance?.refreshOverlay() }
                 val bit = shakeSeenThisRound || (game != Game.NONE && System.currentTimeMillis() - gameStart >= Config.REAL_GAME_MS)
                 if (castSeen) unseenRounds = 0 else unseenRounds++
                 if (!castSeen && castCheckOn && (bit || unseenRounds >= 2)) {
@@ -287,7 +294,11 @@ class MacroService : Service() {
      * comes back the moment it ends (video 2026-12-04: back at the reel's close, while the old fixed wait
      * cast ~4 s later). Wait for it (2 frames), then a short settle; "Wait after catch" is only the cap.
      */
+    /** When the last minigame ended (afterCatch's start), for the reel time in [SessionStats]. */
+    private var gameEndedAt = 0L
+
     private fun afterCatch() {
+        gameEndedAt = System.currentTimeMillis()
         val end = System.currentTimeMillis() + Settings.afterCatchMs
         var seen = 0
         while (running && System.currentTimeMillis() < end) {
@@ -1060,6 +1071,10 @@ class MacroService : Service() {
         // Record Breaker: tap the record as its marker reaches the yellow.
         val record = if (Settings.recordCheck) RecordWatch(Settings.recordLeadMs) else null
         var recordTapNow = false
+        // MiguRod (mastery): dodge Chimera's Wrath slashes, tap the counterattack meter on its centre.
+        val migu = if (Settings.miguWatch) MiguWatch(Settings.reelXStart, Settings.reelXEnd, Settings.miguLeadMs) else null
+        var miguTapNow = false
+        var miguLog = ""
         var recordShowing = false
         // Noiseform: steer the bar onto the zone shaped like the flashing warning before the beam strikes.
         val zone = if (Settings.zones) ZoneWatch(Settings.reelY, Settings.reelXStart, Settings.reelXEnd) else null
@@ -1082,6 +1097,7 @@ class MacroService : Service() {
                     val strike = laser?.update(f, frameNs) == LaserWatch.Phase.STRIKE
                     if (parry?.update(f, frameNs) == true) parryTapNow = true
                     if (record?.update(f, frameNs) == true) recordTapNow = true
+                    if (migu?.update(f, frameNs) == true) miguTapNow = true
                     zone?.update(f, frameNs)
                     // Oppressor: around a projectile the bar turns dark (unreadable) - coast on the prediction.
                     val parrying = parry?.active == true
@@ -1130,6 +1146,19 @@ class MacroService : Service() {
                     }
                 }
                 if (record != null && record.showing != recordShowing) { recordShowing = record.showing; LogBook.d(TAG, "record: ${if (recordShowing) "showing" else "gone"}") }
+                if (miguTapNow) {
+                    // One finger: let go, then one short tap inside the TAP box (steering presses are off it, bottom left).
+                    miguTapNow = false
+                    LogBook.d(TAG, "migu: counterattack tap (line at %.3f)".format(migu?.cursorX ?: -1f))
+                    t.setHolding(false, Settings.holdX, Settings.holdY)
+                    t.hold(MiguWatch.TAP_X, MiguWatch.TAP_Y, MiguWatch.TAP_MS)
+                    lastHold = false
+                    holdBlockedUntil = now + (MiguWatch.TAP_MS + 30) * 1_000_000L
+                }
+                if (migu != null) {
+                    val xs = migu.markXs; val key = "${xs.size}"
+                    if (key != miguLog) { if (xs.isNotEmpty()) LogBook.d(TAG, "migu: marks " + xs.joinToString(" ") { "%.3f".format(it) }); miguLog = key }
+                }
                 if (recordTapNow) {
                     // One finger: let go, then one short tap on the record (steering presses are off it, bottom left).
                     recordTapNow = false
@@ -1170,7 +1199,8 @@ class MacroService : Service() {
                     if (fallen >= if (far) chaseFrom / 2 else chaseFrom) { lastNoteX = nx; lastNoteAt = now }
                 }
                 val chasing = chaseNotes && (now - lastNoteAt) / 1_000_000 <= noteMemory
-                val fishX = zone?.target ?: parry?.target ?: if (chasing) lastNoteX else r.fish
+                val dodge = migu?.dodgeTarget(r.fish, r.barWidth, now)
+                val fishX = zone?.target ?: parry?.target ?: dodge ?: if (chasing) lastNoteX else r.fish
                 val barX = r.bar
                 if (!prevBar.isNaN()) {
                     val dt = (now - prevT) / 1e9f

@@ -105,6 +105,13 @@ class ReelReaderTest {
         assertNull("no progress bar on an idle screen", ReelReader.progress(load("fake_noiseform_idle")))
     }
 
+    /** MiguRod (hand video 2026-12-09, full res): tan bar 1390..1636 / 1070..1316 on a red track, fish pole 1326 / 1234. */
+    @Test fun migurod() {
+        reel("migurod_t2565", "MiguRod", 0.5476f, 0.6242f)
+        reel("migurod_t270", "MiguRod", 0.5091f, 0.4922f)
+        for (c in listOf("fake_hotbar", "fake_b0", "fake_noiseform_idle")) assertNull(c, read(c, "MiguRod"))
+    }
+
     /** A white fish colour must not turn menus/hotbar text into a "reel". */
     @Test fun rainbowNotAReel() { for (c in listOf("fake_hotbar", "fake_b0", "fake_noiseform_idle", "fake_duskwire_idle")) assertNull(c, read(c, "Rainbow Cluster Rod")) }
 
