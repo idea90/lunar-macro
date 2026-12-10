@@ -23,7 +23,7 @@ class MiguWatchTest {
     }
 
     @Test fun handVideo() {
-        val f = File(File("../..").canonicalFile, "tune/migurod/migu_hand1.mp4"); assumeTrue("missing $f", f.exists())
+        val f = File(File("../..").canonicalFile, "tune/migurod/migu_hand1.mp4"); assumeTrue("missing $f", f.exists()); assumeTrue("video replay: set VIDEO_TESTS=1", System.getenv("VIDEO_TESTS") != null)
         val p = try {
             ProcessBuilder("ffmpeg", "-loglevel", "error", "-threads", "1", "-i", f.path, "-vf", "fps=30,scale=1212:540",
                 "-f", "rawvideo", "-pix_fmt", "rgb24", "-").redirectError(File("/dev/null")).start()

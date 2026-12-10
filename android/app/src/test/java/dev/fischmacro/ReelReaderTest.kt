@@ -94,6 +94,11 @@ class ReelReaderTest {
     @Test fun poseidonsLance() = reel("poseidon_184059", "Poseidon's Lance", 0.500f, 0.500f)
     @Test fun rainbowCluster() = reel("rainbow_184116", "Rainbow Cluster Rod", 0.500f, 0.500f)
     @Test fun chrysalis() = reel("chrysalis_184132", "Chrysalis", 0.500f, 0.500f)
+    /** Polaris Serenade: the wiki's "Polaris UI" picture scaled onto the track (tune/reel_cases/polaris_wiki.rgb). */
+    @Test fun polaris() {
+        reel("polaris_wiki", "Polaris Serenade", 0.500f, 0.500f)
+        assertTrue("Default must not read it right", read("polaris_wiki", "Default")?.let { kotlin.math.abs(it.bar - 0.5f) > 0.01f || it.barWidth > 0.3f } ?: true)
+    }
     /** Dreambreaker (hand video 2026-12-09, full-res frames): white bar 971..1452 with the fish inside; brown bar
      *  784..1264 with the fish (1609..1618) outside. Progress bar: 19% and 43%. */
     @Test fun dreambreaker() {

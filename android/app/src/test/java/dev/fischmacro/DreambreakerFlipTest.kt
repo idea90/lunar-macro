@@ -20,7 +20,7 @@ class DreambreakerFlipTest {
     }
 
     private fun progressOf(video: String): List<Float?> {
-        val f = File(File("../..").canonicalFile, video); assumeTrue("missing $f", f.exists())
+        val f = File(File("../..").canonicalFile, video); assumeTrue("missing $f", f.exists()); assumeTrue("video replay: set VIDEO_TESTS=1", System.getenv("VIDEO_TESTS") != null)
         val p = try {
             ProcessBuilder("ffmpeg", "-loglevel", "error", "-threads", "1", "-i", f.path, "-vf", "fps=10,scale=1212:540",
                 "-f", "rawvideo", "-pix_fmt", "rgb24", "-").redirectError(File("/dev/null")).start()

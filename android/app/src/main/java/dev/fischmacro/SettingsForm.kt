@@ -64,6 +64,8 @@ object SettingsForm {
         lateinit var searchInput: EditText
         lateinit var nameInput: EditText
         lateinit var countLabel: TextView
+        /** Re-checks which rod-only rows show on Advanced (after a config loads or the minigame changes). */
+        var refreshExtras: () -> Unit = {}
 
         val root: View
         /** The config whose values the inputs show; Save/Reset go to this one. */
@@ -190,22 +192,55 @@ object SettingsForm {
         fun advancedPage(p: LinearLayout) {
             p.addView(ui.text("Fine-tuning for this config. Positions are fractions of the screen (0 = left/top, 1 = right/bottom).",
                 12f, MUTED).apply { setPadding(px(6f), px(10f), px(6f), px(4f)) })
-            val about = mapOf(
-                "Cast" to "Where and how long to hold",
-                "Shake" to "Finding and tapping SHAKE",
-                "Reel bar" to "Recognising the bar and fish",
-                "Reel control" to "How hard the bar is driven",
-                "Rhythm" to "The 4-lane rhythm minigame",
-                "Notes" to "Falling ♪ notes (Pinion Aria)",
-                "Zodiac" to "Stellarwave Melody signs",
-                "Clock" to "Lullaby: tap when the hand hits the mark")
-            val sections = Settings.fields.filter { !it.basic }.map { it.section }.distinct()
-            for (section in sections) {
-                val fields = Settings.fields.filter { it.section == section && !it.basic }
-                p.addView(expandable(section, about[section] ?: "", fields.size) { body ->
-                    fields.forEach { with(ui) { body.addRow(fieldRow(it)) } }
-                }, LinearLayout.LayoutParams(MATCH, WRAP).apply { topMargin = px(10f) })
+            val rest = Settings.fields.filter { !it.basic }
+            // General: the few numbers worth touching.
+            p.addView(ui.groupHeader("General"))
+            p.addView(ui.card().apply {
+                rest.filter { it.key in Settings.generalKeys }.forEach { with(ui) { addRow(fieldRow(it)) } }
+            })
+            // This rod: only the special options the current config uses (Record check, Parry, Zones...).
+            p.addView(ui.groupHeader("This rod"))
+            val rows = ArrayList<Triple<String, View, View>>()   // key, divider, row
+            var showAll = false
+            val none = ui.text("Nothing extra for this rod.", 13f, MUTED).apply { setPadding(px(16f), px(12f), px(16f), px(12f)) }
+            val toggle = ui.text("", 13f, SUB, MEDIUM).apply {
+                setPadding(px(16f), px(12f), px(16f), px(12f))
+                background = ui.pressable(Color.TRANSPARENT, 16f)
             }
+            p.addView(ui.card().apply {
+                addView(none)
+                rest.filter { it.key in Settings.rodExtras }.forEach { f ->
+                    val line = View(ctx).apply { setBackgroundColor(LINE) }
+                    addView(line, LinearLayout.LayoutParams(MATCH, maxOf(1, px(0.7f))).apply { marginStart = px(16f) })
+                    val row = fieldRow(f); addView(row)
+                    rows += Triple(f.key, line, row)
+                }
+                addView(View(ctx).apply { setBackgroundColor(LINE) }, LinearLayout.LayoutParams(MATCH, maxOf(1, px(0.7f))))
+                addView(toggle)
+            })
+            refreshExtras = {
+                val v = currentValues()
+                var first = true
+                for ((k, line, row) in rows) {
+                    val show = showAll || Settings.rodExtras[k]!!(v)
+                    row.visibility = if (show) View.VISIBLE else View.GONE
+                    line.visibility = if (show && !first) View.VISIBLE else View.GONE
+                    if (show) first = false
+                }
+                none.visibility = if (first) View.VISIBLE else View.GONE
+                toggle.text = if (showAll) "Show only this rod's options" else "Show other rods' options"
+            }
+            toggle.setOnClickListener { showAll = !showAll; refreshExtras() }
+            inputs["minigame"]?.let { watch(it) { refreshExtras() } }
+            refreshExtras()
+            // Everything else: screen positions, colours and bar physics, folded away.
+            val expert = rest.filter { it.key !in Settings.generalKeys && it.key !in Settings.rodExtras }
+            p.addView(expandable("Expert", "Screen positions, colours, bar physics", expert.size) { body ->
+                for (section in expert.map { it.section }.distinct()) {
+                    body.addView(ui.groupHeader(section).apply { setPadding(px(16f), px(14f), px(16f), px(2f)) })
+                    expert.filter { it.section == section }.forEach { with(ui) { body.addRow(fieldRow(it)) } }
+                }
+            }, LinearLayout.LayoutParams(MATCH, WRAP).apply { topMargin = px(16f) })
         }
 
         /** Card whose header row shows title, summary and count; tap to unfold its settings. */
@@ -486,6 +521,7 @@ object SettingsForm {
         fun reloadInputs() {
             formConfig = active()   // the inputs now show the active config's values
             inputs.forEach { (k, e) -> e.setText(Settings.text(k)) }
+            refreshExtras()
             resetBaseline()
         }
 

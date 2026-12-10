@@ -268,6 +268,11 @@ object Settings {
         // the other way at 40-45%) and back to normal below it.
         "Dreambreaker" to mapOf("rodNames" to "Dreambreaker", "barBrightness" to "150", "flipAtProgress" to "0.4") + DEFAULT_REEL,
         "Chrysalis" to mapOf("rodNames" to "Chrysalis") + DEFAULT_REEL,
+        // Light-grey bar (241) on a bright teal track (24,103,125: R+G+B ~252, above Default's 215, so Default reads
+        // the whole track as the bar), cyan fish pill (41,202,245) sticking out above and below. From the wiki's
+        // "Polaris UI" picture only (2026-12-10), not seen on the phone.
+        "Polaris Serenade" to mapOf("rodNames" to "Polaris Serenade", "barBrightness" to "500", "fishColors" to "29CAF5:25",
+            "fishCheckUp" to "0.012", "fishCheckDown" to "0.012") + DEFAULT_REEL,
         "Rainbow Cluster Rod" to mapOf("rodNames" to "Rainbow Cluster Rod", "fishColors" to "EAEAEA:12",
             "fishCheckUp" to "0.015") + DEFAULT_REEL,   // bar row 884: 16 px up = 868, 40 down = 924, inside the line
         // Bright green bar (R+G+B ~470-540 on row 0.833) with dark arrows on a green-lit track (155-250, above the
@@ -497,6 +502,12 @@ object Settings {
         val v2 = File(dir, ".configs_v2")
         if (v2.exists()) {
             if (!configFile(ctx, DEFAULT_CONFIG).exists()) writeConfig(ctx, DEFAULT_CONFIG, presetValues(DEFAULT_CONFIG))
+            // v41: the Polaris Serenade config.
+            val v41 = File(dir, ".configs_v41")
+            if (!v41.exists()) {
+                if (!configFile(ctx, "Polaris Serenade").exists()) writeConfig(ctx, "Polaris Serenade", presetValues("Polaris Serenade"))
+                v41.writeText("1")
+            }
             // v40: the MiguRod config.
             val v40 = File(dir, ".configs_v40")
             if (!v40.exists()) {
@@ -891,6 +902,7 @@ object Settings {
         File(dir, ".configs_v38").writeText("1")
         File(dir, ".configs_v39").writeText("1")
         File(dir, ".configs_v40").writeText("1")
+        File(dir, ".configs_v41").writeText("1")
     }
 
     private fun parseColors(v: String): List<Pair<Int, Int>> = v.split(",").mapNotNull { part ->
@@ -983,6 +995,22 @@ object Settings {
     val clockRadius get() = f("clockRadius")
     val clockLeadMs get() = l("clockLeadMs")
     val lullabyMode get() = text("lullabyMode")
+
+    /** Advanced → General: the few non-basic numbers worth touching; the rest sits in the folded Expert card. */
+    val generalKeys = setOf("startDelayMs", "afterCatchMs", "lostMs", "shakeTapPauseMs", "castX", "castY", "holdX", "holdY", "barTracking")
+
+    /** Advanced → This rod: special options, shown only when the config uses them (switch on / that minigame). */
+    val rodExtras: Map<String, (Map<String, String>) -> Boolean> = run {
+        fun on(k: String): (Map<String, String>) -> Boolean = { it[k] == "on" }
+        fun game(g: String): (Map<String, String>) -> Boolean = { it["minigame"] == g }
+        mapOf("laserPark" to on("laserPark"), "parry" to on("parry"), "parryDelayMs" to on("parry"),
+            "recordCheck" to on("recordCheck"), "recordLeadMs" to on("recordCheck"), "zones" to on("zones"),
+            "miguWatch" to on("miguWatch"), "miguLeadMs" to on("miguWatch"),
+            "inputBonus" to on("inputBonus"), "inputBonusMs" to on("inputBonus"),
+            "flipAtProgress" to { v: Map<String, String> -> (v["flipAtProgress"]?.toFloatOrNull() ?: 0f) != 0f },
+            "rhythmOffsetMs" to game("rhythm"), "clockLeadMs" to game("clock")) +
+            listOf("noteChase", "noteChaseFrom", "noteFarDistance", "noteMemoryMs", "noteColors", "noteTop", "noteBottom").associateWith { on("noteChase") }
+    }
 
     /** Basic options that only matter for one minigame: shown on Basics only when that minigame is picked. */
     val onlyFor = mapOf("lullabyMode" to "clock", "zodiacMode" to "zodiac", "reelStyle" to "reel")
