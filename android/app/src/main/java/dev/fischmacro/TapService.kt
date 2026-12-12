@@ -73,6 +73,7 @@ class TapService : AccessibilityService() {
             if (overlay == null) showOverlay()
         } else {
             closeSettingsPanel()
+            closeRodPanel()
             val wm = getSystemService(WindowManager::class.java)
             listOfNotNull(overlay, stripView).forEach { runCatching { wm.removeView(it) } }
             overlay = null; stripView = null; overlayBounds = null; stripBounds = null
@@ -341,12 +342,19 @@ class TapService : AccessibilityService() {
             gravity = Gravity.CENTER
             background = withIcon(circle(Color.argb(40, 255, 255, 255)), R.drawable.ic_gear, Color.rgb(225, 227, 231), 6)
         }
+        // Rod switch (2026-12-12, the user asked for it): pick the config for the rod in hand without
+        // opening the settings panel. Same dark ring as ⚙; the SHAKE search skips the whole bar.
+        val rod = TextView(this).apply {
+            gravity = Gravity.CENTER
+            background = withIcon(circle(Color.argb(40, 255, 255, 255)), R.drawable.ic_rod, Color.rgb(225, 227, 231), 6)
+        }
         // ✕: hide the overlay and end the screen share in one tap.
         val close = TextView(this).apply {
             gravity = Gravity.CENTER
             background = withIcon(circle(Color.argb(40, 255, 255, 255)), R.drawable.ic_close, Color.rgb(225, 227, 231), 7)
         }
-        // Vertical bar:  ( ▶ )  /  ( ⚙ )  /  ( ✕ ). The status dot was removed (2026-12-04): ▶/❚❚ shows the state.
+        // Vertical bar:  ( ▶ )  /  ( rod )  /  ( ⚙ )  /  ( ✕ ). It grew by one button for the rod switch;
+        // overlayBounds follows the bar's real size, so the SHAKE skip area grows with it. The status dot was removed (2026-12-04): ▶/❚❚ shows the state.
         // statusDot / statusText / profileText are still updated but no longer shown (the app shows the status).
         val bar = LinearLayout(this).apply {
             orientation = LinearLayout.VERTICAL
@@ -354,6 +362,7 @@ class TapService : AccessibilityService() {
             setPadding(px(4f), px(4f), px(4f), px(4f))
             background = nightPanel(18 * dp)
             addView(button, LinearLayout.LayoutParams(px(28f), px(28f)))
+            addView(rod, LinearLayout.LayoutParams(px(28f), px(28f)).apply { topMargin = px(6f) })
             addView(gear, LinearLayout.LayoutParams(px(28f), px(28f)).apply { topMargin = px(6f) })
             addView(close, LinearLayout.LayoutParams(px(28f), px(28f)).apply { topMargin = px(6f) })
         }
@@ -367,6 +376,7 @@ class TapService : AccessibilityService() {
                 layoutInDisplayCutoutMode = WindowManager.LayoutParams.LAYOUT_IN_DISPLAY_CUTOUT_MODE_SHORT_EDGES
         }
         makeDraggable(button, params, bar, onTap = ::onButtonClick, onLongPress = ::onButtonLongPress)
+        makeDraggable(rod, params, bar, onTap = ::openRodPanel, onLongPress = null)
         makeDraggable(gear, params, bar, onTap = ::openSettingsPanel, onLongPress = { setOverlayVisible(false) })
         makeDraggable(close, params, bar, onTap = ::closeAndStop, onLongPress = null)
         wm.addView(bar, params)
@@ -438,6 +448,7 @@ class TapService : AccessibilityService() {
     /** Settings panel over the game. Pauses the macro while open so its taps don't hit the panel. */
     private fun openSettingsPanel() {
         if (panel != null) return
+        closeRodPanel()
         val wm = getSystemService(WindowManager::class.java)
         val dp = resources.displayMetrics.density
         val m = MacroService.instance
@@ -478,6 +489,153 @@ class TapService : AccessibilityService() {
         panel?.let { getSystemService(WindowManager::class.java).removeView(it) }
         panel = null
         refreshButton()  // the active profile may have changed
+        val m = MacroService.instance
+        if (resumeAfterPanel && m != null) {
+            m.paused = false; m.pausedForSettings = false
+            statusText.text = "Running"; refreshButton()
+        }
+        resumeAfterPanel = false
+    }
+
+    // ------------------------------------------------------------------ rod switch
+
+    private var rodPanel: View? = null
+
+    /** Rod switch beside the bar: "Auto from rod" plus every config, most recently used first.
+     *  Picking a config turns auto-pick off (it would switch back at the next cast); "Auto" turns it on.
+     *  Pauses the macro while open, like the settings panel. Tap outside or Back closes it. */
+    @SuppressLint("ClickableViewAccessibility")
+    private fun openRodPanel() {
+        if (rodPanel != null) { closeRodPanel(); return }
+        if (panel != null) return
+        val wm = getSystemService(WindowManager::class.java)
+        val dp = resources.displayMetrics.density
+        fun px(v: Float) = (v * dp).toInt()
+        val m = MacroService.instance
+        resumeAfterPanel = m != null && !m.paused
+        if (resumeAfterPanel) {
+            m!!.pausedForSettings = true; m.paused = true
+            statusText.text = "Paused (settings)"; refreshButton()
+        }
+
+        val auto = Settings.autoConfig(this)
+        val active = Settings.activeProfile(this) ?: Settings.DEFAULT_CONFIG
+        val textColor = Color.rgb(236, 237, 240)
+        val muted = Color.rgb(150, 155, 163)
+        val accent = Color.rgb(74, 214, 140)   // same green as ▶
+
+        val list = LinearLayout(this).apply { orientation = LinearLayout.VERTICAL }
+        fun row(title: String, sub: String?, picked: Boolean, onPick: () -> Unit) {
+            val r = LinearLayout(this).apply {
+                orientation = LinearLayout.HORIZONTAL
+                gravity = Gravity.CENTER_VERTICAL
+                setPadding(px(10f), px(7f), px(10f), px(7f))
+                background = GradientDrawable().apply {
+                    cornerRadius = 10 * dp
+                    setColor(if (picked) Color.argb(46, 74, 214, 140) else Color.TRANSPARENT)
+                }
+                isClickable = true
+                setOnClickListener { onPick() }
+            }
+            // Picked: a short green bar on the left (no white, nothing round).
+            r.addView(View(this).apply {
+                background = GradientDrawable().apply { cornerRadius = 2 * dp; setColor(if (picked) accent else Color.TRANSPARENT) }
+            }, LinearLayout.LayoutParams(px(3f), px(18f)).apply { marginEnd = px(9f) })
+            val words = LinearLayout(this).apply { orientation = LinearLayout.VERTICAL }
+            words.addView(TextView(this).apply {
+                this.text = title; textSize = 12.5f; maxLines = 1
+                ellipsize = android.text.TextUtils.TruncateAt.END
+                setTextColor(if (picked) accent else textColor)
+                typeface = android.graphics.Typeface.create("sans-serif-medium", android.graphics.Typeface.NORMAL)
+            })
+            if (sub != null) words.addView(TextView(this).apply {
+                this.text = sub; textSize = 9.5f; maxLines = 1
+                ellipsize = android.text.TextUtils.TruncateAt.END
+                setTextColor(muted)
+            })
+            r.addView(words, LinearLayout.LayoutParams(0, LinearLayout.LayoutParams.WRAP_CONTENT, 1f))
+            list.addView(r, LinearLayout.LayoutParams(LinearLayout.LayoutParams.MATCH_PARENT, LinearLayout.LayoutParams.WRAP_CONTENT))
+        }
+
+        row("Auto from rod", if (auto) "Reads your hotbar · now $active" else "Reads your hotbar", auto) {
+            Settings.setAutoConfig(this, true)
+            closeRodPanel()
+            toast("Auto-pick on: the config follows the rod in your hotbar")
+        }
+        for (name in Settings.profileNames(this)) {
+            val rods = Settings.rodNamesOf(this, name).take(2).joinToString(", ").ifEmpty { null }
+            row(name, rods ?: if (Settings.isDefaultConfig(name)) "Normal bar" else null, !auto && name == active) {
+                Settings.setAutoConfig(this, false)
+                val err = Settings.loadProfile(this, name)
+                closeRodPanel()
+                toast(err ?: "Rod: $name")
+            }
+        }
+
+        val header = TextView(this).apply {
+            this.text = "Switch rod"; textSize = 11f
+            setTextColor(muted)
+            typeface = android.graphics.Typeface.create("sans-serif-medium", android.graphics.Typeface.NORMAL)
+            setPadding(px(10f), 0, px(10f), px(6f))
+        }
+        val card = LinearLayout(this).apply {
+            orientation = LinearLayout.VERTICAL
+            setPadding(px(6f), px(8f), px(6f), px(6f))
+            background = nightPanel(14 * dp)
+            isClickable = true   // taps on the card don't reach the scrim
+            addView(header)
+            addView(android.widget.ScrollView(this@TapService).apply {
+                isVerticalScrollBarEnabled = false
+                addView(list)
+            }, LinearLayout.LayoutParams(LinearLayout.LayoutParams.MATCH_PARENT, 0, 1f))
+        }
+
+        // Full-screen dark scrim: catches taps outside the card (closes it) so they never reach the game.
+        val (sw, sh) = if (android.os.Build.VERSION.SDK_INT >= 30)
+            wm.currentWindowMetrics.bounds.let { it.width() to it.height() }
+        else resources.displayMetrics.let { it.widthPixels to it.heightPixels }
+        val bar = overlayBounds
+        val cardW = px(230f)
+        // As tall as the list needs, up to most of the screen (then it scrolls).
+        val inner = View.MeasureSpec.makeMeasureSpec(cardW - px(12f), View.MeasureSpec.EXACTLY)
+        val free = View.MeasureSpec.makeMeasureSpec(0, View.MeasureSpec.UNSPECIFIED)
+        header.measure(inner, free); list.measure(inner, free)
+        val cardH = minOf(px(14f) + header.measuredHeight + list.measuredHeight, (sh * 0.86f).toInt())
+        val left = ((bar?.right ?: 0) + px(8f)).coerceIn(0, maxOf(0, sw - cardW))
+        val top = ((bar?.top ?: px(60f))).coerceIn(px(8f), maxOf(px(8f), sh - cardH - px(8f)))
+        val scrim = android.widget.FrameLayout(this).apply {
+            setBackgroundColor(Color.argb(90, 0, 0, 0))
+            setOnClickListener { closeRodPanel() }
+            addView(card, android.widget.FrameLayout.LayoutParams(cardW, cardH).apply { leftMargin = left; topMargin = top })
+            isFocusableInTouchMode = true
+            setOnKeyListener { _, keyCode, event ->
+                if (keyCode == android.view.KeyEvent.KEYCODE_BACK && event.action == android.view.KeyEvent.ACTION_UP) {
+                    closeRodPanel(); true
+                } else false
+            }
+        }
+        val params = WindowManager.LayoutParams(
+            WindowManager.LayoutParams.MATCH_PARENT, WindowManager.LayoutParams.MATCH_PARENT,
+            WindowManager.LayoutParams.TYPE_ACCESSIBILITY_OVERLAY,
+            WindowManager.LayoutParams.FLAG_LAYOUT_NO_LIMITS,   // focusable, so Back closes it
+            PixelFormat.TRANSLUCENT,
+        ).apply {
+            gravity = Gravity.TOP or Gravity.START
+            if (android.os.Build.VERSION.SDK_INT >= 30)
+                layoutInDisplayCutoutMode = WindowManager.LayoutParams.LAYOUT_IN_DISPLAY_CUTOUT_MODE_ALWAYS
+            else if (android.os.Build.VERSION.SDK_INT >= 28)
+                layoutInDisplayCutoutMode = WindowManager.LayoutParams.LAYOUT_IN_DISPLAY_CUTOUT_MODE_SHORT_EDGES
+        }
+        wm.addView(scrim, params)
+        scrim.requestFocus()
+        rodPanel = scrim
+    }
+
+    private fun closeRodPanel() {
+        val v = rodPanel ?: return
+        runCatching { getSystemService(WindowManager::class.java).removeView(v) }
+        rodPanel = null
+        refreshButton()  // the strip shows the new config
         val m = MacroService.instance
         if (resumeAfterPanel && m != null) {
             m.paused = false; m.pausedForSettings = false

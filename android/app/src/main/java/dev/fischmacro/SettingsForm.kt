@@ -448,7 +448,7 @@ object SettingsForm {
         // ------------------------------------------------------------ rods (the rod picker)
 
         fun rodsPage(p: LinearLayout) {
-            rodSearch = input("⌕  Search rods")
+            rodSearch = input("Search rods")
             watch(rodSearch) { refreshRods() }
             p.addView(LinearLayout(ctx).apply {
                 orientation = LinearLayout.HORIZONTAL
