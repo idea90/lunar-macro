@@ -42,9 +42,10 @@ import dev.fischmacro.Ui.Companion.WRAP
 object SettingsForm {
 
 
-    fun build(ctx: Context, onClose: (() -> Unit)?): View = Builder(ctx, onClose).root
+    /** [startTab]: 0 Configs, 1 Basics, 2 Advanced, 3 Appraise. */
+    fun build(ctx: Context, onClose: (() -> Unit)?, startTab: Int = 1): View = Builder(ctx, onClose, startTab).root
 
-    private class Builder(val ctx: Context, val onClose: (() -> Unit)?) {
+    private class Builder(val ctx: Context, val onClose: (() -> Unit)?, val startTab: Int) {
         // Declared before init{} - Kotlin initialises properties in order.
         val ui = Ui(ctx)
         fun px(v: Float) = ui.px(v)
@@ -79,7 +80,7 @@ object SettingsForm {
                 background = ui.page(22f)
                 clipToOutline = true
                 addView(header())
-                tabs = ui.segmented(listOf("Configs", "Basics", "Advanced"), fill = true) { selectPage(it) }
+                tabs = ui.segmented(listOf("Configs", "Basics", "Advanced", "Appraise"), fill = true) { selectPage(it) }
                 addView(tabs.view, LinearLayout.LayoutParams(MATCH, WRAP).apply { setMargins(px(16f), 0, px(16f), px(4f)) })
                 addView(content, LinearLayout.LayoutParams(MATCH, 0, 1f))
                 addView(footer())
@@ -87,8 +88,9 @@ object SettingsForm {
             pages += page { configsPage(this) }
             pages += page { basicsPage(this) }
             pages += page { advancedPage(this) }
+            pages += page { appraisePage(this) }
             pages.forEach { content.addView(it, FrameLayout.LayoutParams(MATCH, MATCH)) }
-            selectPage(1)
+            selectPage(startTab.coerceIn(0, 3))
             resetBaseline()
             refreshConfigs()
         }
@@ -241,6 +243,126 @@ object SettingsForm {
                     expert.filter { it.section == section }.forEach { with(ui) { body.addRow(fieldRow(it)) } }
                 }
             }, LinearLayout.LayoutParams(MATCH, WRAP).apply { topMargin = px(16f) })
+        }
+
+        /**
+         * Auto appraise (Appraise.kt): app-wide, not part of a config, so it saves as you change it (Save/Reset below
+         * are for configs). The mutation list is the wiki's appraisable one, refreshed at most once a day.
+         */
+        fun appraisePage(p: LinearLayout) {
+            var prefs = Appraise.load(ctx)
+            fun save(v: Appraise.Prefs) { prefs = v; Appraise.save(ctx, v) }
+            p.addView(ui.text("Stand at the Appraiser in Moosewood holding the fish and talk to her once, then tap ▶. " +
+                "It re-rolls the fish until it gets a mutation you pick (or Shiny/Sparkling), then pauses. Each try costs 30% of the fish's value.",
+                12f, MUTED).apply { setPadding(px(6f), px(10f), px(6f), px(4f)) })
+            fun toggle(title: String, sub: String, get: () -> Boolean, set: (Boolean) -> Unit) = LinearLayout(ctx).apply {
+                orientation = LinearLayout.HORIZONTAL; gravity = Gravity.CENTER_VERTICAL
+                setPadding(px(16f), px(12f), px(14f), px(12f))
+                lateinit var paint: (Boolean) -> Unit
+                val (sw, pt) = ui.switch { val on = !get(); set(on); paint(on) }
+                paint = pt; pt(get())
+                addView(LinearLayout(ctx).apply {
+                    orientation = LinearLayout.VERTICAL
+                    addView(ui.text(title, 14.5f, TEXT)); addView(ui.text(sub, 12f, MUTED).apply { setPadding(0, px(2f), 0, 0) })
+                }, LinearLayout.LayoutParams(0, WRAP, 1f).apply { marginEnd = px(12f) })
+                addView(sw)
+                setOnClickListener { sw.performClick() }
+            }
+            /** A limit: a number, or ∞ (empty / 0 = no limit; the ∞ button clears it). */
+            fun number(title: String, sub: String, value: Long, set: (Long) -> Unit) = LinearLayout(ctx).apply {
+                orientation = LinearLayout.HORIZONTAL; gravity = Gravity.CENTER_VERTICAL
+                setPadding(px(16f), px(12f), px(14f), px(12f))
+                addView(LinearLayout(ctx).apply {
+                    orientation = LinearLayout.VERTICAL
+                    addView(ui.text(title, 14.5f, TEXT)); addView(ui.text(sub, 12f, MUTED).apply { setPadding(0, px(2f), 0, 0) })
+                }, LinearLayout.LayoutParams(0, WRAP, 1f).apply { marginEnd = px(10f) })
+                val e = input("∞").apply {
+                    setText(if (value > 0) value.toString() else ""); inputType = InputType.TYPE_CLASS_NUMBER
+                    gravity = Gravity.END or Gravity.CENTER_VERTICAL
+                }
+                watch(e) { set(e.text.toString().toLongOrNull() ?: 0L) }
+                addView(e, LinearLayout.LayoutParams(px(104f), WRAP))
+                addView(ui.text("∞", 17f, SUB, MEDIUM).apply {
+                    gravity = Gravity.CENTER; background = ui.pressable(FIELD, 10f)
+                    setOnClickListener { e.setText("") }
+                }, LinearLayout.LayoutParams(px(38f), px(38f)).apply { marginStart = px(6f) })
+            }
+            p.addView(ui.groupHeader("Auto appraise"))
+            p.addView(ui.card().apply {
+                with(ui) {
+                    addRow(toggle("Auto appraise", "On: ▶ appraises the fish in hand instead of fishing", { prefs.on }) {
+                        save(Appraise.Prefs(it, prefs.wanted, false, prefs.maxTries, prefs.maxSpend)) })
+                    addRow(number("Max tries", "Stops after this many · empty = no limit", prefs.maxTries.toLong()) {
+                        save(Appraise.Prefs(prefs.on, prefs.wanted, false, it.coerceIn(0, Int.MAX_VALUE.toLong()).toInt(), prefs.maxSpend)) })
+                    addRow(number("Max C$ to spend", "From the price in her question · empty = no limit", prefs.maxSpend) {
+                        save(Appraise.Prefs(prefs.on, prefs.wanted, false, prefs.maxTries, it.coerceAtLeast(0))) })
+                }
+            })
+            // money summary: the last run and all time
+            p.addView(ui.groupHeader("Money spent"))
+            val sumLast = ui.text("", 14.5f, TEXT); val sumTotal = ui.text("", 14.5f, TEXT)
+            fun paintSummary() {
+                val m = Appraise.summary(ctx)
+                sumLast.text = "Last run: ${m.lastTries} tries · ${Appraise.money(m.lastSpent)}" +
+                    (if (m.lastResult.isNotEmpty()) "\n${m.lastResult}" else "")
+                sumTotal.text = "All time: ${m.totalTries} tries · ${Appraise.money(m.totalSpent)}" +
+                    (if (m.totalTries > 0) " (avg ${Appraise.money(m.totalSpent / m.totalTries)})" else "")
+            }
+            paintSummary()
+            p.addView(ui.card().apply {
+                addView(LinearLayout(ctx).apply {
+                    orientation = LinearLayout.VERTICAL; setPadding(px(16f), px(12f), px(14f), px(12f))
+                    addView(sumLast); addView(sumTotal.apply { setPadding(0, px(6f), 0, 0) })
+                    addView(LinearLayout(ctx).apply {
+                        orientation = LinearLayout.HORIZONTAL; setPadding(0, px(10f), 0, 0)
+                        addView(ui.text("Refresh", 13f, SUB, MEDIUM).apply {
+                            setPadding(px(12f), px(6f), px(12f), px(6f)); background = ui.pressable(FIELD, 10f)
+                            setOnClickListener { paintSummary() }
+                        })
+                        addView(ui.text("Reset totals", 13f, SUB, MEDIUM).apply {
+                            setPadding(px(12f), px(6f), px(12f), px(6f)); background = ui.pressable(FIELD, 10f)
+                            setOnClickListener { Appraise.resetTotals(ctx); paintSummary() }
+                        }, LinearLayout.LayoutParams(WRAP, WRAP).apply { marginStart = px(8f) })
+                    })
+                })
+            })
+            fun pick(name: String, on: Boolean) =
+                save(Appraise.Prefs(prefs.on, if (on) prefs.wanted + name else prefs.wanted - name, false, prefs.maxTries, prefs.maxSpend))
+            // Attributes: stack on top of any mutation, so they're separate switches
+            p.addView(ui.groupHeader("Stop on these attributes"))
+            p.addView(ui.card().apply {
+                for (a in Appraise.ATTRIBUTES) {
+                    val x = "%.2f".format(a.mult).trimEnd('0').trimEnd('.')
+                    val sub = if (a.name == "Alpha") "Stacks with a mutation" else "Stacks with a mutation · can't be lost by appraising"
+                    with(ui) { addRow(toggle("${a.name}  ×$x", sub, { a.name in prefs.wanted }) { pick(a.name, it) }) }
+                }
+            })
+            p.addView(ui.groupHeader("Stop on these mutations"))
+            // Permanent = can roll any time; Limited = event mutations, only during their event
+            var limited = false
+            val list = ui.card()
+            fun fill() {
+                list.removeAllViews()
+                for (m in Appraise.mutations(ctx).filter { it.event == limited && Appraise.ATTRIBUTES.none { a -> a.name == it.name } }) {
+                    val x = "%.2f".format(m.mult).trimEnd('0').trimEnd('.')
+                    val odds = m.chance?.let { c -> "%s%% per try (about 1 in %,d)".format("%.3f".format(c).trimEnd('0').trimEnd('.'), Math.round(100 / c)) }
+                    val sub = if (m.event) "Only during its event" else odds ?: "Can roll any time"
+                    with(ui) { list.addRow(toggle("${m.name}  ×$x", sub, { m.name in prefs.wanted }) { on ->
+                        pick(m.name, on)
+                    }) }
+                }
+            }
+            val kinds = ui.segmented(listOf("Permanent", "Limited"), fill = true) { limited = it == 1; fill() }
+            kinds.select(0)
+            p.addView(kinds.view, LinearLayout.LayoutParams(MATCH, WRAP).apply { bottomMargin = px(8f) })
+            fill()
+            p.addView(list)
+            p.addView(ui.text("Only mutations the Appraiser can give (from the Fisch wiki).", 12f, MUTED)
+                .apply { setPadding(px(6f), px(10f), px(6f), 0) })
+            if (Appraise.stale(ctx)) Thread {
+                val n = Appraise.refreshFromWiki(ctx)
+                list.post { if (n != null) { fill(); toast("Mutation list updated from the wiki ($n)") } }
+            }.start()
         }
 
         /** Card whose header row shows title, summary and count; tap to unfold its settings. */

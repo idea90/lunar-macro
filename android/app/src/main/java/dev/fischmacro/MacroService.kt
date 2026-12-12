@@ -199,6 +199,7 @@ class MacroService : Service() {
             while (running) {
                 if (paused) { pauseCapture(); continue }
                 Settings.load(this)
+                if (Appraise.load(this).on) { appraise(); continue }
                 val roundStart = System.currentTimeMillis()
                 // Reading the rod name (OCR) every round is slow: do it every few rounds, or when no
                 // hotbar slot is selected (rod not in hand).
@@ -370,6 +371,101 @@ class MacroService : Service() {
             com.google.mlkit.vision.text.latin.TextRecognizerOptions.DEFAULT_OPTIONS)
     }
     private var lastRodText = ""
+
+    /** OCR lines (text + centre, screen fractions) in a box of the current frame; empty if none / unreadable. */
+    private fun readLines(x0f: Float, y0f: Float, x1f: Float, y1f: Float, scale: Int = 1): List<Triple<String, Float, Float>> {
+        val shot = withFrame { f ->
+            val x0 = (x0f * f.w).toInt(); val y0 = (y0f * f.h).toInt()
+            val w = ((x1f - x0f) * f.w).toInt().coerceAtMost(f.w - x0); val h = ((y1f - y0f) * f.h).toInt().coerceAtMost(f.h - y0)
+            val px = IntArray(w * h)
+            for (y in 0 until h) for (x in 0 until w) px[y * w + x] = f.pixel(x0 + x, y0 + y) or (0xFF shl 24)
+            val b = android.graphics.Bitmap.createBitmap(px, w, h, android.graphics.Bitmap.Config.ARGB_8888)
+            // bigger text reads better (the italic result message garbles at its real size)
+            Triple(if (scale > 1) android.graphics.Bitmap.createScaledBitmap(b, w * scale, h * scale, true) else b, f.w * scale, f.h * scale)
+        }?.getOrNull() ?: return emptyList()
+        val (bmp, fw, fh) = shot
+        val text = runCatching {
+            com.google.android.gms.tasks.Tasks.await(textReader.process(com.google.mlkit.vision.common.InputImage.fromBitmap(bmp, 0)),
+                2, java.util.concurrent.TimeUnit.SECONDS)
+        }.getOrNull() ?: return emptyList()
+        return text.textBlocks.flatMap { it.lines }.mapNotNull { l ->
+            val b = l.boundingBox ?: return@mapNotNull null
+            Triple(l.text, x0f + b.exactCenterX() / fw, y0f + b.exactCenterY() / fh)
+        }
+    }
+
+    /**
+     * Auto appraise (Appraise.kt): tap "Can you appraise it again? [price]" (or the first "Can you appraise this
+     * fish?" / "Yes!"), read the "Appraised …" message, stop on a wanted mutation / Shiny / Sparkling or a limit.
+     * Stopping pauses the macro, so ▶ goes on with the next fish.
+     */
+    private fun appraise() {
+        val p = Appraise.load(this)
+        val t = tapper()
+        var tries = 0; var spent = 0L
+        fun toastLine() = Appraise.appraisedLine(
+            readLines(Appraise.TOAST_X0, Appraise.TOAST_Y0, Appraise.TOAST_X1, Appraise.TOAST_Y1, scale = 2).map { it.first })
+        var lastToast = toastLine() ?: ""
+        LogBook.d(TAG, "appraise: start (want ${p.wanted}, max ${if (p.maxTries > 0) p.maxTries else "∞"} tries / ${if (p.maxSpend > 0) p.maxSpend else "∞"} C$)")
+        Appraise.runStarted(this)
+        fun stop(why: String) {
+            val sum = "$tries tries · ${Appraise.money(spent)}"
+            LogBook.d(TAG, "appraise: $why ($sum)"); Appraise.runEnded(this, why)
+            status("Appraise: $why"); TapService.instance?.toast("Appraise: $why\n$sum spent"); paused = true
+        }
+        var lastDialog = System.currentTimeMillis()
+        while (running && !paused && Appraise.load(this).on) {
+            if (p.maxTries > 0 && tries >= p.maxTries) return stop("max tries reached")
+            status("Appraising · $tries tries · ${Appraise.money(spent)}")
+            val lines = readLines(Appraise.CHOICE_X0, Appraise.CHOICE_Y0, Appraise.CHOICE_X1, Appraise.CHOICE_Y1, scale = 2)
+            val ask = lines.firstOrNull { it.first.contains("apprais", true) && !it.first.contains("how", true) && it.first.contains("can you", true) }
+            // "Can you appraise this fish?" (first time) only opens her price question: no appraisal, no cost yet
+            if (ask != null && Appraise.price(ask.first) == null && ask.first.contains("this", true)) {
+                t.tap(ask.second, ask.third)
+                LogBook.d(TAG, "appraise: tap '${ask.first}' (opens the price question)")
+                lastDialog = System.currentTimeMillis(); Thread.sleep(1500); continue
+            }
+            var pick = ask; var costText = ask?.first ?: ""
+            if (pick == null) {
+                // Her "Sure! That'll cost 180 C$. Ready?" with 1. Yes! / 2. No under it. The choices are small white
+                // text on the player's white bubble and OCR often misses "Yes" (live run 2026-12-12), so: the line
+                // under "Ready?", or the spot where Yes sits.
+                val ready = readLines(Appraise.CHOICE_X0, Appraise.READY_Y0, Appraise.CHOICE_X1, Appraise.READY_Y1, scale = 2)
+                    .firstOrNull { it.first.contains("ready", true) }
+                val yes = lines.firstOrNull { Appraise.isYes(it.first) }
+                if (ready != null) {
+                    pick = yes ?: lines.filter { it.third > ready.third + 0.01f }.minByOrNull { it.third }
+                        ?: Triple("Yes (under 'Ready?')", ready.second, ready.third + Appraise.YES_BELOW)
+                    costText = ready.first
+                } else pick = yes
+            }
+            if (pick == null) {
+                if (System.currentTimeMillis() - lastDialog > Appraise.DIALOG_WAIT_MS) return stop("no Appraiser dialog - talk to her, then press ▶")
+                Thread.sleep(300); continue
+            }
+            val cost = Appraise.price(costText) ?: Appraise.price(pick.first) ?: 0L
+            if (p.maxSpend > 0 && spent + cost > p.maxSpend) return stop("C$ limit reached")
+            t.tap(pick.second, pick.third)
+            tries++; spent += cost
+            Appraise.tried(this, cost)
+            LogBook.d(TAG, "appraise: tap '${pick.first}' (#$tries, $cost C$)")
+            // the result message: wait for a new "Appraised ..." line
+            val until = System.currentTimeMillis() + Appraise.RESULT_WAIT_MS
+            var toast: String? = null
+            while (running && System.currentTimeMillis() < until) {
+                Thread.sleep(250)
+                val tl = toastLine()
+                if (tl != null && tl != lastToast) { toast = tl; break }
+            }
+            if (toast != null) {
+                lastToast = toast
+                LogBook.d(TAG, "appraise: '$toast'")
+                Appraise.hit(toast, p.wanted, p.shiny)?.let { return stop("got $it!") }
+            }
+            lastDialog = System.currentTimeMillis()
+            Thread.sleep(400)
+        }
+    }
 
     /**
      * Auto-pick: reads the name on the selected hotbar slot and switches to the config with that rod

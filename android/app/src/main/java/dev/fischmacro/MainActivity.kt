@@ -38,6 +38,7 @@ class MainActivity : Activity() {
     private lateinit var configText: TextView
     private lateinit var castText: TextView
     private lateinit var tapPill: TextView
+    private lateinit var appraiseRow: LinearLayout
     private lateinit var mainCard: LinearLayout
     private lateinit var stateText: TextView
     private lateinit var discordHolder: FrameLayout
@@ -137,6 +138,11 @@ class MainActivity : Activity() {
                     addRow(optionRow(R.drawable.ic_tap, "Tap permission", "Accessibility → Lunar Macro") {
                         startActivity(Intent(AndroidSettings.ACTION_ACCESSIBILITY_SETTINGS))
                     }.apply { addView(tapPill) })
+                    appraiseRow = optionRow(R.drawable.ic_sparkles, "Auto appraise", "") {
+                        startActivity(Intent(this@MainActivity, SettingsActivity::class.java).putExtra(SettingsActivity.EXTRA_TAB, 3))
+                    }
+                        .apply { addView(ui.icon(R.drawable.ic_chevron_right, MUTED, 18f)) }
+                    addRow(appraiseRow)
                     addRow(optionRow(R.drawable.ic_share, "Export log", "Share recent activity to report a problem") {
                         runCatching { LogBook.export(this@MainActivity) }
                             .onSuccess { toast("Saved to $it") }.onFailure { toast("Couldn't export the log: ${it.message}") }
@@ -329,6 +335,11 @@ class MainActivity : Activity() {
         stateText.setTextColor(when { !tapOn -> BAD; overlayOn && m == null -> Ui.WARN; m != null && !m.paused -> GOOD; else -> SUB })
         configText.text = if (Settings.autoConfig(this)) (if (m != null) "Auto · $config" else "Auto from rod") else config
         castText.text = if (Settings.quickCast(this)) "Quick · 0.3 s" else "Perfect cast"
+        val ap = Appraise.load(this)
+        ((appraiseRow.getChildAt(1) as LinearLayout).getChildAt(1) as TextView).text =
+            if (ap.on) "On · stops on " + ap.wanted.joinToString(", ").ifEmpty { "nothing set" }
+            else "Off · re-roll a fish until it gets the mutation you want"
+        if (ap.on) castText.text = "Appraise mode"
         tapPill.text = if (tapOn) "On" else "Off"
         tapPill.setTextColor(if (tapOn) GOOD else BAD)
         tapPill.background = ui.rounded((if (tapOn) GOOD else BAD) and 0x00FFFFFF or 0x2E000000, 11f)

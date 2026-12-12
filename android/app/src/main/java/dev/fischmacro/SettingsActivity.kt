@@ -20,7 +20,9 @@ class SettingsActivity : Activity() {
                 } else @Suppress("DEPRECATION") v.setPadding(0, insets.systemWindowInsetTop + pad / 2, 0, insets.systemWindowInsetBottom)
                 insets
             }
-            addView(SettingsForm.build(this@SettingsActivity, onClose = { finish() }))
+            addView(SettingsForm.build(this@SettingsActivity, onClose = { finish() }, startTab = intent.getIntExtra(EXTRA_TAB, 1)))
         })
     }
+
+    companion object { const val EXTRA_TAB = "tab" }
 }

@@ -505,7 +505,8 @@ class TapService : AccessibilityService() {
      *  Picking a config turns auto-pick off (it would switch back at the next cast); "Auto" turns it on.
      *  Pauses the macro while open, like the settings panel. Tap outside or Back closes it. */
     @SuppressLint("ClickableViewAccessibility")
-    private fun openRodPanel() {
+    /** ⚙-style list beside the bar (rod switch, auto appraise): rows from [fill] = (title, sub, picked, onPick). */
+    private fun openListPanel(title: String, fill: ((String, String?, Boolean, () -> Unit) -> Unit) -> Unit) {
         if (rodPanel != null) { closeRodPanel(); return }
         if (panel != null) return
         val wm = getSystemService(WindowManager::class.java)
@@ -518,8 +519,6 @@ class TapService : AccessibilityService() {
             statusText.text = "Paused (settings)"; refreshButton()
         }
 
-        val auto = Settings.autoConfig(this)
-        val active = Settings.activeProfile(this) ?: Settings.DEFAULT_CONFIG
         val textColor = Color.rgb(236, 237, 240)
         val muted = Color.rgb(150, 155, 163)
         val accent = Color.rgb(74, 214, 140)   // same green as ▶
@@ -557,23 +556,10 @@ class TapService : AccessibilityService() {
             list.addView(r, LinearLayout.LayoutParams(LinearLayout.LayoutParams.MATCH_PARENT, LinearLayout.LayoutParams.WRAP_CONTENT))
         }
 
-        row("Auto from rod", if (auto) "Reads your hotbar · now $active" else "Reads your hotbar", auto) {
-            Settings.setAutoConfig(this, true)
-            closeRodPanel()
-            toast("Auto-pick on: the config follows the rod in your hotbar")
-        }
-        for (name in Settings.profileNames(this)) {
-            val rods = Settings.rodNamesOf(this, name).take(2).joinToString(", ").ifEmpty { null }
-            row(name, rods ?: if (Settings.isDefaultConfig(name)) "Normal bar" else null, !auto && name == active) {
-                Settings.setAutoConfig(this, false)
-                val err = Settings.loadProfile(this, name)
-                closeRodPanel()
-                toast(err ?: "Rod: $name")
-            }
-        }
+        fill { t, sub, picked, onPick -> row(t, sub, picked, onPick) }
 
         val header = TextView(this).apply {
-            this.text = "Switch rod"; textSize = 11f
+            this.text = title; textSize = 11f
             setTextColor(muted)
             typeface = android.graphics.Typeface.create("sans-serif-medium", android.graphics.Typeface.NORMAL)
             setPadding(px(10f), 0, px(10f), px(6f))
@@ -629,6 +615,27 @@ class TapService : AccessibilityService() {
         wm.addView(scrim, params)
         scrim.requestFocus()
         rodPanel = scrim
+    }
+
+    private fun openRodPanel() {
+        val auto = Settings.autoConfig(this)
+        val active = Settings.activeProfile(this) ?: Settings.DEFAULT_CONFIG
+        openListPanel("Switch rod") { row ->
+            row("Auto from rod", if (auto) "Reads your hotbar · now $active" else "Reads your hotbar", auto) {
+                Settings.setAutoConfig(this, true)
+                closeRodPanel()
+                toast("Auto-pick on: the config follows the rod in your hotbar")
+            }
+            for (name in Settings.profileNames(this)) {
+                val rods = Settings.rodNamesOf(this, name).take(2).joinToString(", ").ifEmpty { null }
+                row(name, rods ?: if (Settings.isDefaultConfig(name)) "Normal bar" else null, !auto && name == active) {
+                    Settings.setAutoConfig(this, false)
+                    val err = Settings.loadProfile(this, name)
+                    closeRodPanel()
+                    toast(err ?: "Rod: $name")
+                }
+            }
+        }
     }
 
     private fun closeRodPanel() {
