@@ -1074,6 +1074,9 @@ class MacroService : Service() {
         // MiguRod (mastery): dodge Chimera's Wrath slashes, tap the counterattack meter on its centre.
         val migu = if (Settings.miguWatch) MiguWatch(Settings.reelXStart, Settings.reelXEnd, Settings.miguLeadMs) else null
         var miguTapNow = false
+        // Maelstrom: hold until its charge meter is nearly full, then let go with the fish in the bar (+15%).
+        val charge = if (Settings.chargeRelease) ChargeWatch(Settings.chargeLeadMs) else null
+        var chargeWant: Boolean? = null
         var miguLog = ""
         var recordShowing = false
         // Noiseform: steer the bar onto the zone shaped like the flashing warning before the beam strikes.
@@ -1119,6 +1122,7 @@ class MacroService : Service() {
                         if (want != null && want != flipped) { if (++flipVotes >= 2) { flipped = want; flipVotes = 0; LogBook.d(TAG, "controls ${if (want) "inverted" else "normal"} (progress %.2f)".format(p)) } }
                         else flipVotes = 0
                     }
+                    chargeWant = if (charge != null && reel != null) charge.step(f, frameNs, reel.fish, reel.bar, reel.barWidth) else null
                     Triple(reel, if (chaseNotes && reel != null) findNote(f, reel.fish, noteColors) else null,
                         hotbarBack(f))
                 }?.getOrNull() ?: break
@@ -1212,10 +1216,12 @@ class MacroService : Service() {
                 val bangHold = bangHold(e, vel, accelHold, accelRelease, latency)
                 val phase = laser?.phase ?: LaserWatch.Phase.NONE
                 if (phase != lastPhase) { LogBook.d(TAG, "laser: $phase"); lastPhase = phase }
-                val hold = if (pulse != null) pulse.step(now, barX, vel, fishX - Settings.bias, r.barWidth, bangHold,
+                val pulsed = if (pulse != null) pulse.step(now, barX, vel, fishX - Settings.bias, r.barWidth, bangHold,
                     park = phase == LaserWatch.Phase.WARNING || parry?.active == true || zone?.target != null,
                     // Requiem: each press/release with the fish on the bar = +5% progress -> switch fast there
                     bonusMs = if (Settings.inputBonus && abs(e) < r.barWidth * 0.45f) Settings.inputBonusMs else 0L) else bangHold
+                val hold = chargeWant ?: pulsed
+                if (chargeWant == false && charge != null) LogBook.d(TAG, "charge: let go at %.2f (releases %d)".format(charge.fill, charge.releases))
                 if (now >= holdBlockedUntil) {
                     // lastHold stays the intended push (right = true): the tracker's physics and PulseReel think in that.
                     t.setHolding(if (flipped) !hold else hold, Settings.holdX, Settings.holdY)
@@ -1228,6 +1234,7 @@ class MacroService : Service() {
                         (if (phase != LaserWatch.Phase.NONE) " laser=$phase" else "") +
                         (zone?.target?.let { " zone=${zone.kind} target=%.3f".format(it) } ?: "") +
                         (if (flipped) " flipped" else "") +
+                        (charge?.let { " charge=%.2f%s".format(it.fill, if (it.charging) " charging" else "") } ?: "") +
                         (if (parry?.active == true) " parry target=%.3f w=%.3f ball=%.2f".format(parry.target ?: -1f, parry.markerW, parry.ballBottom) else "") +
                         (tracker?.let { " " + it.info } ?: "")))
             }

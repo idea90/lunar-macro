@@ -163,5 +163,24 @@ class ReelReaderTest {
     // Red bar 930..1377 px (centre 0.4760), grey fish handle 1362..1370 (0.5634). Stripes split the bar: width short.
     @Test fun recordBreaker() { reel("record_breaker", "Record Breaker", 0.5634f, 0.4760f) }
 
+    /** Lemonade Serenade (hand video 2026-12-11, full res): yellow bar 1010..1447, fish line 1162..1169. */
+    @Test fun lemonade() {
+        reel("lemonade_t20", "Lemonade Serenade", 0.4808f, 0.5068f)
+        for (c in listOf("fake_hotbar", "fake_b0", "fake_noiseform_idle")) assertNull(c, read(c, "Lemonade Serenade"))
+    }
+
+    /** Apollo's Sunshot (hand video 2026-12-11, full res): box edges 996 (orange) .. 1371 (yellow), fish line ~1261. */
+    @Test fun apollo() {
+        reel("apollo_t62", "Apollo's Sunshot", 0.5202f, 0.4882f)
+        for (c in listOf("fake_hotbar", "fake_b0", "fake_noiseform_idle")) assertNull(c, read(c, "Apollo's Sunshot"))
+    }
+
+    /** Maelstrom (hand video 2026-12-11, full res): lavender bar 1076..1617 (arrows included), fish line 1208..1216
+     *  (a red fishing line crosses it on row 900-905 in this frame; the bar rows above/below still read). */
+    @Test fun maelstrom() {
+        reel("maelstrom_t15", "Maelstrom", 0.5000f, 0.5555f)
+        for (c in listOf("fake_hotbar", "fake_b0", "fake_noiseform_idle")) assertNull(c, read(c, "Maelstrom"))
+    }
+
     @Test fun notAReel() { assertNull(read("fake_hotbar", "Default")); assertNull(read("fake_b0", "Default")) }
 }

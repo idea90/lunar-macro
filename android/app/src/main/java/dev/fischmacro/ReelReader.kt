@@ -108,6 +108,7 @@ object ReelReader {
         val byDark = Settings.barByDark
         val byPale = Settings.barByPale
         val byWarm = Settings.barByWarm
+        val byLavender = Settings.barByLavender
         val edgeColors = Settings.barEdgeColor
         var edgeMin = Int.MAX_VALUE; var edgeMax = -1; var edgeN = 0
         var fishN = 0; var barSum = 0L; var barN = 0
@@ -133,7 +134,7 @@ object ReelReader {
                     if (x > edgeMax) edgeMax = x
                     edgeN++
                 }
-            } else if (barPixel(c, barBright, barRed, byDark, byPale, byWarm)) {
+            } else if (barPixel(c, barBright, barRed, byDark, byPale, byWarm, byLavender)) {
                 barSum += x; barN++
                 // Longest run of bar pixels (gaps up to RUN_GAP for the fish line and the arrows).
                 if (runStart < 0 || x - runLast > runGap) { runStart = x; runN = 0 }
@@ -291,11 +292,21 @@ object ReelReader {
 
     /** Bright bars (white, blue...) by brightness; red bars (Tryhard) by how red they are. */
     /** A bar pixel by the config's rule: darkness mode = at most [bright] R+G+B, else [isBar]. */
-    internal fun barPixel(c: Int, bright: Int, red: Int, dark: Boolean, pale: Boolean = false, warm: Boolean = false): Boolean =
-        if (warm) isWarm(c)
+    internal fun barPixel(c: Int, bright: Int, red: Int, dark: Boolean, pale: Boolean = false, warm: Boolean = false,
+                          lavender: Boolean = false): Boolean =
+        if (lavender) isLavender(c)
+        else if (warm) isWarm(c)
         else if (dark) (c shr 16 and 0xFF) + (c shr 8 and 0xFF) + (c and 0xFF) <= bright
         else if (pale) isPale(c, bright) || (red > 0 && isBar(c, Int.MAX_VALUE, red))
         else isBar(c, bright, red)
+
+    /** Maelstrom's see-through lavender bar (150,156,255 -> 217,230,251, arrows ~126,122,178): bright and clearly
+     *  blue, or darker but very blue. Bright water/sand behind it (e.g. 145,201,223) is neither, so it works where
+     *  the track behind the bar is as bright as the bar (hand video 2026-12-11). */
+    internal fun isLavender(c: Int): Boolean {
+        val r = c shr 16 and 0xFF; val g = c shr 8 and 0xFF; val b = c and 0xFF
+        return (b >= 235 && b - r >= 25) || (b - g >= 45 && b >= 165)
+    }
 
     /** MiguRod's tan/orange bread bar on a red track as bright as it: green clearly above blue (the red track has
      *  them about equal: 232,92,97), not dark. */

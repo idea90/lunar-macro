@@ -63,7 +63,7 @@ object Settings {
             "color", Kind.CHOICE, listOf("color" to "Colour", "contrast" to "Stands out", "blade" to "Blade (Oppressor)")),
         Field("fishContrast", "Reel bar", "Fish stand-out strength", "Stands-out mode only: how different (R+G+B) from the bar around it the fish must be.", "150", Kind.NUMBER),
         Field("barMode", "Reel bar", "Find the bar by", "Brightness: bar is brighter than the track (most rods). Edges: bar has glowing edges in a set colour (Pinion Aria, whose bar goes darker than the track).",
-            "brightness", Kind.CHOICE, listOf("brightness" to "Brightness", "edges" to "Glowing edges", "dark" to "Darkness", "pale" to "Pale (Masterline)", "warm" to "Tan/orange (MiguRod)")),
+            "brightness", Kind.CHOICE, listOf("brightness" to "Brightness", "edges" to "Glowing edges", "dark" to "Darkness", "pale" to "Pale (Masterline)", "warm" to "Tan/orange (MiguRod)", "lavender" to "Lavender (Maelstrom)")),
         Field("barTracking", "Reel bar", "Bar tracking", "Smart: also predict where the bar goes from your presses, skip readings that jump away from that, and fill short gaps (up to 150 ms) with the prediction. Classic: read the bar fresh every frame.",
             "smart", Kind.CHOICE, listOf("smart" to "Smart", "classic" to "Classic")),
         Field("recordReels", "Reel bar", "Record reels (debug builds)", "Saves every reel round's bar rows to reel_rec/ for testing the bar tracker on the laptop. ~15 MB per reel. Does nothing in release builds.",
@@ -86,6 +86,9 @@ object Settings {
         Field("miguWatch", "Reel control", "Dodge + counterattack (MiguRod)", "MiguRod with its mastery: keep the bar off the red \"!\" marks before the slashes land, and tap TAP when the meter's line reaches the centre (up to +20% progress).",
             "off", Kind.CHOICE, listOf("off" to "Off", "on" to "On")),
         Field("miguLeadMs", "Reel control", "Counterattack tap lead (ms)", "Tap this long before the line reaches the centre (covers the phone's delay).", "80", Kind.NUMBER),
+        Field("chargeRelease", "Reel control", "Charge and release (Maelstrom)", "Maelstrom: with the fish in the bar, hold until the charge meter above the bar is nearly full, then let go (+15% progress above 80%).",
+            "off", Kind.CHOICE, listOf("off" to "Off", "on" to "On")),
+        Field("chargeLeadMs", "Reel control", "Charge release lead (ms)", "Let go this early, so the release lands at the target fill (covers the phone's delay).", "100", Kind.NUMBER),
         Field("recordCheck", "Reel control", "Record check (Record Breaker)", "Record Breaker: when the record shows, tap it as the white marker reaches the yellow part of the arc (Crit; pink = Hit). A missed check costs 9% progress and slows the bar.",
             "off", Kind.CHOICE, listOf("off" to "Off", "on" to "On")),
         Field("recordLeadMs", "Reel control", "Record: tap lead (ms)", "How early to tap before the marker reaches the yellow (touch + game delay). Raise it if taps land past the yellow, lower it if before.", "100", Kind.NUMBER),
@@ -271,6 +274,27 @@ object Settings {
         // Light-grey bar (241) on a bright teal track (24,103,125: R+G+B ~252, above Default's 215, so Default reads
         // the whole track as the bar), cyan fish pill (41,202,245) sticking out above and below. From the wiki's
         // "Polaris UI" picture only (2026-12-10), not seen on the phone.
+        // Yellow bar (255,216,93) on a brown wooden track (lit parts up to R+G+B ~390, above Default's 215), the usual dark
+        // fish line 434B5B (rows ~865-930, so 27 px down, not 40). Hand video tune/lemonade/lem_hand2.mp4 (2026-12-11).
+        // Holding squeezes the bar (narrower, slow drift) and builds lemonade drops; not used by the macro yet.
+        "Lemonade Serenade" to mapOf("rodNames" to "Lemonade Serenade", "barBrightness" to "470", "reelY" to "0.833", "trackDark" to "0",
+            "fishCheckDown" to "0.025") + DEFAULT_REEL,
+        // A dark box (inside 65-93,40-58,30-45, like the track 72,62,51) with an outline that goes orange (253,148,73)
+        // on the left to yellow (255,226,99) on the right: found by its edges on row 0.833. Fish = a darker line
+        // (~52,32,26) through the box rows 880-920. Hand video tune/apollo/apollo_hand1.mp4 (2026-12-11). The charge
+        // meter above the bar turns yellow when full; a press then with the fish in the bar gives +9% (the macro's
+        // pulses press often, so this isn't handled on purpose yet).
+        "Apollo's Sunshot" to mapOf("rodNames" to "Apollo's Sunshot", "reelY" to "0.833", "barMode" to "edges",
+            "barEdgeColor" to "FD9449:40, FFE263:40", "fishColors" to "34201A:10", "fishCheckUp" to "0.015",
+            "fishCheckDown" to "0.015", "trackDark" to "0") + DEFAULT_REEL,
+        // See-through lavender bar (purple-left to white-right) on a see-through dark track: bright scenes make the
+        // track as bright as the bar, so barMode=lavender (by colour). Fish line inside the bar ~(76,78,112), only the
+        // bar's rows (880-920): read on row 0.839 (906), 18 px up / 12 px down: the fish was found in 90% of bar frames
+        // there (84% on row 900; the red fishing line often crosses it around rows 900-905). Above the bar sits the charge meter (dark box, white fill). Hand video
+        // tune/maelstrom/mael_hand2.mp4 (2026-12-11). Releasing above 80% charge with the fish in the bar = +15%
+        // (not used by the macro yet).
+        "Maelstrom" to mapOf("rodNames" to "Maelstrom", "reelY" to "0.839", "barMode" to "lavender", "trackDark" to "0",
+            "fishColors" to "4C4E70:16", "fishCheckUp" to "0.0167", "fishCheckDown" to "0.011", "chargeRelease" to "on") + DEFAULT_REEL,
         "Polaris Serenade" to mapOf("rodNames" to "Polaris Serenade", "barBrightness" to "500", "fishColors" to "29CAF5:25",
             "fishCheckUp" to "0.012", "fishCheckDown" to "0.012") + DEFAULT_REEL,
         "Rainbow Cluster Rod" to mapOf("rodNames" to "Rainbow Cluster Rod", "fishColors" to "EAEAEA:12",
@@ -506,6 +530,22 @@ object Settings {
         val v2 = File(dir, ".configs_v2")
         if (v2.exists()) {
             if (!configFile(ctx, DEFAULT_CONFIG).exists()) writeConfig(ctx, DEFAULT_CONFIG, presetValues(DEFAULT_CONFIG))
+            // v43: Maelstrom charges and lets go (ChargeWatch); its config may already exist from v42.
+            val v43 = File(dir, ".configs_v43")
+            if (!v43.exists()) {
+                if (configFile(ctx, "Maelstrom").exists()) {
+                    val cur = readConfig(ctx, "Maelstrom").toMutableMap()
+                    if (cur["chargeRelease"] == null || cur["chargeRelease"] == "off") { cur["chargeRelease"] = "on"; writeConfig(ctx, "Maelstrom", cur) }
+                }
+                v43.writeText("1")
+            }
+            // v42: Lemonade Serenade, Apollo's Sunshot and Maelstrom configs.
+            val v42 = File(dir, ".configs_v42")
+            if (!v42.exists()) {
+                for (n in listOf("Lemonade Serenade", "Apollo's Sunshot", "Maelstrom"))
+                    if (!configFile(ctx, n).exists()) writeConfig(ctx, n, presetValues(n))
+                v42.writeText("1")
+            }
             // v41: the Polaris Serenade config.
             val v41 = File(dir, ".configs_v41")
             if (!v41.exists()) {
@@ -907,6 +947,8 @@ object Settings {
         File(dir, ".configs_v39").writeText("1")
         File(dir, ".configs_v40").writeText("1")
         File(dir, ".configs_v41").writeText("1")
+        File(dir, ".configs_v42").writeText("1")
+        File(dir, ".configs_v43").writeText("1")
     }
 
     private fun parseColors(v: String): List<Pair<Int, Int>> = v.split(",").mapNotNull { part ->
@@ -945,6 +987,7 @@ object Settings {
     /** Pale mode (Masterline's default skin): the bar's brightest channel >= barBrightness and its darkest >= 170. */
     val barByPale get() = text("barMode") == "pale"
     val barByWarm get() = text("barMode") == "warm"
+    val barByLavender get() = text("barMode") == "lavender"
     val smartBar get() = text("barTracking") == "smart"
     val trackDarkShare get() = f("trackDark")
     val reelYAlt get() = f("reelYAlt")
@@ -966,6 +1009,8 @@ object Settings {
     val parry get() = text("parry") == "on"
     val parryDelayMs get() = l("parryDelayMs")
     val recordCheck get() = text("recordCheck") == "on"
+    val chargeRelease get() = text("chargeRelease") == "on"
+    val chargeLeadMs get() = l("chargeLeadMs")
     val miguWatch get() = text("miguWatch") == "on"
     val miguLeadMs get() = l("miguLeadMs")
     val recordLeadMs get() = l("recordLeadMs")
@@ -1010,6 +1055,7 @@ object Settings {
         mapOf("laserPark" to on("laserPark"), "parry" to on("parry"), "parryDelayMs" to on("parry"),
             "recordCheck" to on("recordCheck"), "recordLeadMs" to on("recordCheck"), "zones" to on("zones"),
             "miguWatch" to on("miguWatch"), "miguLeadMs" to on("miguWatch"),
+            "chargeRelease" to on("chargeRelease"), "chargeLeadMs" to on("chargeRelease"),
             "inputBonus" to on("inputBonus"), "inputBonusMs" to on("inputBonus"),
             "flipAtProgress" to { v: Map<String, String> -> (v["flipAtProgress"]?.toFloatOrNull() ?: 0f) != 0f },
             "rhythmOffsetMs" to game("rhythm"), "clockLeadMs" to game("clock")) +
