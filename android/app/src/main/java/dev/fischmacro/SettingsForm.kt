@@ -40,7 +40,9 @@ import dev.fischmacro.Ui.Companion.WRAP
  *  footer: unsaved-changes status, Reset, Save
  */
 object SettingsForm {
-
+    const val PAGE_RODS = 0
+    const val PAGE_CONFIGS = 1
+    const val PAGE_BASICS = 2
 
     fun build(ctx: Context, onClose: (() -> Unit)?): View = Builder(ctx, onClose).root
 
@@ -64,6 +66,12 @@ object SettingsForm {
         lateinit var searchInput: EditText
         lateinit var nameInput: EditText
         lateinit var countLabel: TextView
+        lateinit var rodList: LinearLayout
+        lateinit var rodSearch: EditText
+        lateinit var rodCount: TextView
+        lateinit var rodPicked: LinearLayout
+        lateinit var rodFilter: Ui.Segmented
+        var rodsOwnOnly = false
         /** Re-checks which rod-only rows show on Advanced (after a config loads or the minigame changes). */
         var refreshExtras: () -> Unit = {}
 
@@ -79,18 +87,20 @@ object SettingsForm {
                 background = ui.page(22f)
                 clipToOutline = true
                 addView(header())
-                tabs = ui.segmented(listOf("Configs", "Basics", "Advanced"), fill = true) { selectPage(it) }
+                tabs = ui.segmented(listOf("Rods", "Configs", "Basics", "Advanced"), fill = true) { selectPage(it) }
                 addView(tabs.view, LinearLayout.LayoutParams(MATCH, WRAP).apply { setMargins(px(16f), 0, px(16f), px(4f)) })
                 addView(content, LinearLayout.LayoutParams(MATCH, 0, 1f))
                 addView(footer())
             }
+            pages += page { rodsPage(this) }
             pages += page { configsPage(this) }
             pages += page { basicsPage(this) }
             pages += page { advancedPage(this) }
             pages.forEach { content.addView(it, FrameLayout.LayoutParams(MATCH, MATCH)) }
-            selectPage(1)
+            selectPage(PAGE_BASICS)
             resetBaseline()
             refreshConfigs()
+            refreshRods()
         }
 
         // ------------------------------------------------------------ chrome
@@ -332,7 +342,7 @@ object SettingsForm {
                 }
                 if (all.size > 12) quickConfigs.addView(ui.text("All ›", 13f, SUB, MEDIUM).apply {
                     setPadding(px(10f), px(8f), px(10f), px(8f))
-                    setOnClickListener { selectPage(0) }
+                    setOnClickListener { selectPage(PAGE_CONFIGS) }
                 })
             }
 
@@ -367,8 +377,7 @@ object SettingsForm {
             setOnClickListener { if (!isActive) switchTo(name) }
             // The tile: res/drawable-nodpi/rod_<config name>.webp, crops of the user's own screenshots (sources in
             // art/tiles/); configs without one (custom ones) get their first letter.
-            val preview = ctx.resources.getIdentifier("rod_" + name.lowercase().replace("'", "").replace(Regex("[^a-z0-9]+"), "_").trim('_'),
-                "drawable", ctx.packageName)
+            val preview = tileRes(name)
             val tile: View = if (preview != 0) object : android.widget.ImageView(ctx) {
                 override fun onMeasure(w: Int, h: Int) { super.onMeasure(w, h); setMeasuredDimension(measuredWidth, measuredWidth / 3) }
             }.apply { setImageResource(preview); scaleType = android.widget.ImageView.ScaleType.CENTER_CROP }
@@ -428,6 +437,126 @@ object SettingsForm {
             if (err == null) { reloadInputs(); pendingDelete = null }
             toast(err ?: "Switched to \"$name\"")
             refreshConfigs()
+            refreshRods()
+        }
+
+        /** res/drawable-nodpi/rod_<config name as a_b_c>.webp, or 0 when the config has no tile. */
+        fun tileRes(config: String) = ctx.resources.getIdentifier(
+            "rod_" + config.lowercase().replace("'", "").replace(Regex("[^a-z0-9]+"), "_").trim('_'),
+            "drawable", ctx.packageName)
+
+        // ------------------------------------------------------------ rods (the rod picker)
+
+        fun rodsPage(p: LinearLayout) {
+            rodSearch = input("⌕  Search rods")
+            watch(rodSearch) { refreshRods() }
+            p.addView(LinearLayout(ctx).apply {
+                orientation = LinearLayout.HORIZONTAL
+                gravity = Gravity.CENTER_VERTICAL
+                setPadding(0, px(10f), 0, 0)
+                addView(rodSearch, LinearLayout.LayoutParams(0, WRAP, 1f))
+                rodCount = ui.text("", 12f, MUTED).apply { setPadding(px(12f), 0, px(4f), 0) }
+                addView(rodCount)
+            })
+            p.addView(ui.groupHeader("Your rod"))
+            rodPicked = ui.card()
+            p.addView(rodPicked)
+            rodFilter = ui.segmented(listOf("All rods", "Own config"), fill = true) {
+                rodsOwnOnly = it == 1; rodFilter.select(it); refreshRods()
+            }
+            p.addView(rodFilter.view, LinearLayout.LayoutParams(MATCH, WRAP).apply { topMargin = px(14f) })
+            rodFilter.select(0)
+            rodList = LinearLayout(ctx).apply { orientation = LinearLayout.VERTICAL }
+            p.addView(rodList, LinearLayout.LayoutParams(MATCH, WRAP).apply { topMargin = px(10f) })
+            p.addView(ui.text("Tap the rod you fish with: the macro switches to the config that plays it. " +
+                "Rods without their own config play the normal bar with Default. List: Fisch wiki on Fandom.",
+                12f, MUTED).apply { setPadding(px(6f), px(10f), px(6f), 0) })
+        }
+
+        fun refreshRods() {
+            if (!::rodList.isInitialized) return
+            val active = active()
+            val all = Rods.list(ctx)
+            val picked = Rods.pickedFor(ctx, active)?.let { c -> all.firstOrNull { it.name == c } }
+
+            rodPicked.removeAllViews()
+            rodPicked.addView(LinearLayout(ctx).apply {
+                orientation = LinearLayout.HORIZONTAL
+                gravity = Gravity.CENTER_VERTICAL
+                setPadding(px(14f), px(12f), px(14f), px(12f))
+                addView(rodBadge(picked?.name ?: active, if (picked != null) picked.config else active), LinearLayout.LayoutParams(px(44f), px(44f)))
+                addView(LinearLayout(ctx).apply {
+                    orientation = LinearLayout.VERTICAL
+                    setPadding(px(12f), 0, 0, 0)
+                    addView(ui.text(picked?.name ?: "No rod picked", 15.5f, TEXT, MEDIUM).apply { maxLines = 1; ellipsize = TextUtils.TruncateAt.END })
+                    addView(ui.text("Config · $active", 12f, SUB).apply { setPadding(0, px(1f), 0, 0) })
+                }, LinearLayout.LayoutParams(0, WRAP, 1f))
+            })
+            if (Settings.autoConfig(ctx)) rodPicked.addView(LinearLayout(ctx).apply {
+                orientation = LinearLayout.HORIZONTAL
+                gravity = Gravity.CENTER_VERTICAL
+                setPadding(px(14f), 0, px(14f), px(12f))
+                addView(ui.dot(Ui.WARN))
+                addView(ui.text("Auto-pick is on: the macro still switches config from the rod in your hand.", 12f, SUB),
+                    LinearLayout.LayoutParams(0, WRAP, 1f))
+            })
+
+            val q = rodSearch.text.toString().trim()
+            val shown = all.filter { (!rodsOwnOnly || it.ownConfig) && (q.isEmpty() || it.name.contains(q, ignoreCase = true)) }
+            rodCount.text = if (shown.size == all.size) "${all.size}" else "${shown.size} / ${all.size}"
+            rodList.removeAllViews()
+            if (shown.isEmpty()) {
+                rodList.addView(ui.text("Nothing matches \"$q\"", 13f, MUTED).apply { setPadding(px(16f), px(16f), px(16f), px(16f)) })
+                return
+            }
+            // A to Z, with a letter caption over each group, one card per letter.
+            shown.groupBy { it.name.first().uppercaseChar().let { c -> if (c.isLetter()) c else '#' } }.forEach { (letter, rods) ->
+                rodList.addView(ui.groupHeader(letter.toString()))
+                rodList.addView(ui.card().apply {
+                    rods.forEach { r -> with(ui) { addRow(rodRow(r, r == picked)) } }
+                })
+            }
+        }
+
+        /** Rod row: badge, name, which config plays it; tap to pick. */
+        fun rodRow(rod: Rods.Rod, isPicked: Boolean) = LinearLayout(ctx).apply {
+            orientation = LinearLayout.HORIZONTAL
+            gravity = Gravity.CENTER_VERTICAL
+            setPadding(px(12f), px(9f), px(14f), px(9f))
+            background = ui.pressable(Color.TRANSPARENT, 0f)
+            addView(rodBadge(rod.name, rod.config), LinearLayout.LayoutParams(px(36f), px(36f)))
+            addView(LinearLayout(ctx).apply {
+                orientation = LinearLayout.VERTICAL
+                setPadding(px(12f), 0, px(8f), 0)
+                addView(ui.text(rod.name, 14.5f, TEXT, if (isPicked) MEDIUM else Typeface.DEFAULT).apply { maxLines = 1; ellipsize = TextUtils.TruncateAt.END })
+                val mg = minigameCache.getOrPut(rod.config) { Settings.configMinigame(ctx, rod.config) }
+                addView(ui.text(if (rod.ownConfig) "Own config · $mg" else "Normal bar · Default", 11.5f,
+                    if (rod.ownConfig) SUB else MUTED).apply { maxLines = 1; ellipsize = TextUtils.TruncateAt.END })
+            }, LinearLayout.LayoutParams(0, WRAP, 1f))
+            if (isPicked) addView(ui.text("Picked", 11.5f, Ui.ON_ACCENT, MEDIUM).apply {
+                background = ui.accentFill(10f)
+                setPadding(px(9f), px(3f), px(9f), px(3f))
+            })
+            setOnClickListener { pickRod(rod) }
+        }
+
+        /** Square badge: the config's minigame tile (crop of the bar) if it has one, else the rod's initial. */
+        fun rodBadge(rodName: String, config: String): View {
+            val res = if (config != Settings.DEFAULT_CONFIG) tileRes(config) else 0
+            return if (res != 0) android.widget.ImageView(ctx).apply {
+                setImageResource(res); scaleType = android.widget.ImageView.ScaleType.CENTER_CROP
+                background = ui.rounded(FIELD, 10f); clipToOutline = true
+            } else ui.text(rodName.take(1).uppercase(), 15f, SUB, MEDIUM).apply {
+                gravity = Gravity.CENTER; background = ui.rounded(FIELD, 10f)
+            }
+        }
+
+        fun pickRod(rod: Rods.Rod) {
+            val err = Rods.choose(ctx, rod)
+            if (err == null) { reloadInputs(); pendingDelete = null }
+            toast(err ?: if (rod.ownConfig) "${rod.name} · using its \"${rod.config}\" config" else "${rod.name} · using Default")
+            refreshConfigs()
+            refreshRods()
         }
 
         // ------------------------------------------------------------ setting rows

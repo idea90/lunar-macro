@@ -28,7 +28,7 @@ Copy the APK to the phone and open it, or install over USB with `adb install -r 
 ## Use
 
 1. Turn on the tap permission: Settings → Accessibility → **Lunar Macro**.
-2. Pick your rod's config in the app's Settings.
+2. Pick your rod in the app's Settings → Rods (or turn on auto-pick).
 3. Turn on the overlay, open Fisch, tap **▶** and choose **"Entire screen"** when asked to record.
 4. Tap ▶ again to pause, hold ▶ to stop. ⚙ opens settings, hold ⚙ to hide the bar. Drag the bar to move it.
 
