@@ -158,7 +158,7 @@ class MainActivity : Activity() {
                 })
                 listOf(
                     "Turn on the tap permission (Accessibility → Lunar Macro).",
-                    "Pick your rod in Settings → Rods, or turn on auto-pick.",
+                    "Pick your rod's config in Settings, or turn on auto-pick.",
                     "Switch on \"Floating bar\": it shows the bar and asks to share your screen. Choose \"Entire screen\", then open Fisch and tap ▶.",
                     "Tap ▶ again to pause, hold ▶ to stop. ⚙ opens settings. ✕ hides the bar and stops the screen share. Drag the bar to move it.",
                 ).forEachIndexed { i, step ->
@@ -327,8 +327,7 @@ class MainActivity : Activity() {
             else -> "Fishing" + (SessionStats.short()?.let { " · $it" } ?: "")
         }
         stateText.setTextColor(when { !tapOn -> BAD; overlayOn && m == null -> Ui.WARN; m != null && !m.paused -> GOOD; else -> SUB })
-        val rod = Rods.pickedFor(this, config)   // picked in Settings → Rods, while its config is active
-        configText.text = if (Settings.autoConfig(this)) (if (m != null) "Auto · $config" else "Auto from rod") else rod ?: config
+        configText.text = if (Settings.autoConfig(this)) (if (m != null) "Auto · $config" else "Auto from rod") else config
         castText.text = if (Settings.quickCast(this)) "Quick · 0.3 s" else "Perfect cast"
         tapPill.text = if (tapOn) "On" else "Off"
         tapPill.setTextColor(if (tapOn) GOOD else BAD)

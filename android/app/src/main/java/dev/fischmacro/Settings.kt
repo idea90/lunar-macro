@@ -494,9 +494,6 @@ object Settings {
     fun rodNamesOf(ctx: Context, name: String): List<String> =
         readConfig(ctx, name)["rodNames"].orEmpty().split(",").map { it.trim() }.filter { it.isNotEmpty() }
 
-    /** App-wide file next to the configs (the picked rod, see Rods.kt). */
-    internal fun appFile(ctx: Context, name: String) = File(baseDir(ctx), name)
-
     fun deleteProfile(ctx: Context, name: String) {
         if (isDefaultConfig(name)) return            // Default can't be deleted
         configFile(ctx, name).delete()

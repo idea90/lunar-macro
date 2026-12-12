@@ -67,9 +67,8 @@ adb exec-out screencap -p > shot.png              # full-res screenshot (2424x10
 |---|---|
 | `MacroService.kt` | Foreground service. Screen capture (MediaProjection → ImageReader, RGBA, full res), the **main loop**, all detection and every minigame. |
 | `TapService.kt` | AccessibilityService. **Dispatches gestures** (tap / hold / multi-tap / continuous hold) and draws the **overlays**: the floating bar, the top status strip and the in-game settings panel. |
-| `Rods.kt` | The rod picker's list: every Fisch rod and the config that plays it, plus the picked rod. |
 | `Settings.kt` | All tunable fields (`Field` list), **configs** (one Properties file per rod), presets and migrations, rod-name matching, app-wide toggles. |
-| `SettingsForm.kt` | Settings UI shared by the in-game ⚙ panel and `SettingsActivity`. Tabs: Rods / Configs / Basics / Advanced. |
+| `SettingsForm.kt` | Settings UI shared by the in-game ⚙ panel and `SettingsActivity`. Tabs: Configs / Basics / Advanced. |
 | `Ui.kt` | Theme (light/dark palettes) and widgets: cards, segmented control, switch, buttons. |
 | `MainActivity.kt` | App home screen: overlay switch, auto-pick switch, status, how-to, ☀/☾ theme button. |
 | `ProjectionActivity.kt` | Asks for screen-recording consent, then starts `MacroService`. |
@@ -270,7 +269,6 @@ shakeUntilReel() → REEL: reel() | RHYTHM: rhythm() | ZODIAC: zodiac() (→ ree
   - Header, segmented Configs/Basics/Advanced tabs, and a sticky footer showing unsaved changes, with Reset and Save.
   - **Advanced (tidied 2026-12-10, user found it messy):** "General" card (`Settings.generalKeys`: start delay, after-catch wait, reel-over, SHAKE pause, cast/press spots, bar tracking); "This rod" card (`Settings.rodExtras`: Record check, Parry, Zones, Laser, MiguRod, Requiem taps, Dreambreaker flip, note chase, rhythm/clock timing) showing only what the config uses (switch on / its minigame), re-checked when a config loads, with a "Show other rods' options" toggle; everything else (positions, colours, physics) in one folded "Expert" card grouped by section. New rod options must be added to `rodExtras` or they land in Expert.
   - **Basics:** config chips, plus basic options. Some options only show for one minigame (`Settings.onlyFor`).
-  - **Rods (rod picker, 2026-12-12, `Rods.kt`):** first tab. Every Fisch rod A to Z (`Rods.CATALOG`, from the Fandom wiki's Fishing Rods page; the user asked for it after fischipedia.org stopped at a Cloudflare check) plus any rod a config names. Each row shows the config that plays it: the config whose `rodNames` is part of the rod's name (exact text, longest wins), else Default. Search, an "Own config" filter, and a "Your rod" card. Tapping a row switches to that config and writes `chosen_rod.txt` (rod, config); the main screen's Config cell shows the rod while that config is active and auto-pick is off. Test `RodsTest`. Add new rods to `CATALOG`.
 - **Theme:** light and dark grey/white. It follows the system unless the ☀/☾ button forces it.
 
 ---
