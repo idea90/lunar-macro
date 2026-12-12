@@ -490,6 +490,10 @@ object Settings {
         return fields.first { it.key == "minigame" }.options.firstOrNull { it.first == v }?.second ?: "Reel bar"
     }
 
+    /** The in-game rod names a config is picked for (its "Rod name in game" setting). */
+    fun rodNamesOf(ctx: Context, name: String): List<String> =
+        readConfig(ctx, name)["rodNames"].orEmpty().split(",").map { it.trim() }.filter { it.isNotEmpty() }
+
     fun deleteProfile(ctx: Context, name: String) {
         if (isDefaultConfig(name)) return            // Default can't be deleted
         configFile(ctx, name).delete()
